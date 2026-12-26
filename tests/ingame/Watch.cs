@@ -39,6 +39,7 @@ public class Watch : ModSystem
         var c = api.World.Calendar; var w = api.World; var S = api.ModLoader.GetModSystem<HearthfolkSystem>().Around; var t = w.BlockAccessor.GetClimateAt(at.AsBlockPos, EnumGetClimateMode.NowValues).Temperature; double min = (w.ElapsedMilliseconds - start) / 60000.0;
         Say($"--- {min:0} min, {c.HourOfDay:0.0}h, {t:0.0} degrees, alive {all.Count(e => e.Alive)}, fires {string.Join(" ", S.Fires(at, 80, 0).Select(f => $"({f.Pos.X - (int)at.X},{f.Pos.Z - (int)at.Z}) {(f.IsBurning ? "lit" : "out")} {(f.fuelBurnTime + (f.fuelStack?.StackSize ?? 0) * 8) * 3.5:0}s"))}");
         foreach (var e in all) Say($"  {HearthfolkSystem.Tell(e)}, felt {e.GetBehavior<EntityBehaviorBody>()?.Felt:0} at ({e.Pos.X - at.X:0},{e.Pos.Y - at.Y:0},{e.Pos.Z - at.Z:0})");
+        Say("  ends: " + string.Join(", ", AiTaskLive.Ends.OrderByDescending(x => x.Value).Select(x => $"{x.Key} {x.Value}")));
         if (!stopping && (min >= Env("FOLK_MINUTES", 5) || all.All(e => !e.Alive))) { stopping = true; float sum = spent.Values.Sum(); Say("time spent: " + string.Join(", ", spent.OrderByDescending(s => s.Value).Select(s => $"{s.Key} {100 * s.Value / sum:0}%"))); api.Server.ShutDown(); }
     }
 }

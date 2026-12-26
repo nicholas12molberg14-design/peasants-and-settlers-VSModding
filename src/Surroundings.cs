@@ -22,7 +22,8 @@ public class Surroundings(ICoreServerAPI api)
     Gives[] Table => table ??= api.World.Blocks.Select(Read).ToArray();
     public Gives Of(Block b) => b.Id < Table.Length ? Table[b.Id] : default;
 
-    static float Burn(CollectibleObject? c) => c?.CombustibleProps is { BurnTemperature: >= 500, BurnDuration: > 0 } p ? p.BurnDuration : 0;
+    /// <summary>How long one of these burns. The game lets a fresh flower burn like a stick; living plants are too green to.</summary>
+    public static float Burn(CollectibleObject? c) => c is Block { BlockMaterial: EnumBlockMaterial.Plant or EnumBlockMaterial.Leaves } ? 0 : c?.CombustibleProps is { BurnTemperature: >= 500, BurnDuration: > 0 } p ? p.BurnDuration : 0;
     Gives Read(Block b)
     {
         if (b.Id == 0 || b.Code == null) return default;

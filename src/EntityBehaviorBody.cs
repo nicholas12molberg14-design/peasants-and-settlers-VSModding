@@ -50,15 +50,15 @@ public class EntityBehaviorBody(Entity entity) : EntityBehavior(entity)
     }
     public override void OnEntityReceiveDamage(DamageSource s, ref float damage) { if (damage > 0 && s.Type != EnumDamageType.Heal) { LastHurt = s.Type.ToString().ToLowerInvariant() + (s.GetCauseEntity() is { } c ? " by " + c.Code.Path : ""); Asleep = false; } }
 
-    /// <summary>Eats one of the stack. If it does harm, everyone who can see it happen remembers.</summary>
+    /// <summary>Eats one of the stack, or only tastes it if they have never had it. If it does harm, everyone who can see it happen remembers.</summary>
     public bool Eat(ItemSlot slot)
     {
         var a = (EntityAgent)entity; var n = slot.Itemstack?.Collectible.GetNutritionProperties(entity.World, slot.Itemstack, a); if (n == null) return false; string code = slot.Itemstack!.Collectible.Code.ToString();
-        slot.TakeOut(1); slot.MarkDirty(); a.ReceiveSaturation(n.Satiety, n.FoodCategory); a.PlayEntitySound("eat"); Learn(code, n.Health < 0);
+        float bite = Knows(code) == 0 ? .15f : 1; slot.TakeOut(1); slot.MarkDirty(); a.ReceiveSaturation(n.Satiety * bite, n.FoodCategory); a.PlayEntitySound("eat"); Learn(code, n.Health < 0);
         if (n.Health < 0)
         {
             foreach (var e in entity.World.GetEntitiesAround(entity.Pos.XYZ, 14, 6)) e.GetBehavior<EntityBehaviorBody>()?.Learn(code, true);
-            LastHurt = "eating " + code; string why = LastHurt; entity.ReceiveDamage(new DamageSource { Source = EnumDamageSource.Internal, Type = EnumDamageType.Poison }, -n.Health); LastHurt = why;
+            LastHurt = "eating " + code; string why = LastHurt; entity.ReceiveDamage(new DamageSource { Source = EnumDamageSource.Internal, Type = EnumDamageType.Poison }, -n.Health * bite); LastHurt = why;
         }
         return true;
     }
