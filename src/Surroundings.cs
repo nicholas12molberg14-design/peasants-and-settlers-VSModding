@@ -9,7 +9,7 @@ using Vintagestory.GameContent;
 namespace Hearthfolk;
 
 /// <summary>What bare hands get out of a block. Read from the block's own drops, nutrition and burning properties, so blocks from other mods count too.</summary>
-public readonly record struct Gives(float Satiety, float BurnSeconds, float Work, string? FoodCode, bool Fruits);
+public readonly record struct Gives(float Satiety, float BurnSeconds, float Work, string? FoodCode, bool Fruits, int Straw = 0);
 
 /// <summary>What lies around, remembered per 16x16 patch and looked at again now and then. Everyone shares one look, so a crowd costs no more than one pair of eyes.</summary>
 public class Surroundings(ICoreServerAPI api)
@@ -43,7 +43,7 @@ public class Surroundings(ICoreServerAPI api)
             float n = Math.Min(1, d.Quantity.avg) * d.ResolvedItemstack.StackSize;
             if (c.NutritionProps is { Satiety: > 0 } nu && nu.FoodCategory != EnumFoodCategory.NoNutrition) { sat += n * nu.Satiety; food = c.Code.ToString(); } else burn += n * Burn(c);
         }
-        return sat <= 0 && burn < 2 ? default : new(sat, burn, 1 + b.Resistance * 2, food, false);
+        int straw = Craft.Stalks(b); return sat <= 0 && burn < 2 && straw == 0 ? default : new(sat, burn, 1 + b.Resistance * 2 + straw, food, false, straw);
     }
 
     Seen Look(int cx, int cz, int dim)

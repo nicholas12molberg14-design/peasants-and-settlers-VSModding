@@ -54,7 +54,7 @@ public class Watch : ModSystem
         foreach (var h in all.Select(e => e.GetBehavior<EntityBehaviorBody>()).Where(b => b?.Hearth != null).GroupBy(b => b.Hearth!.ToString()))
         {
             var hp = h.First().Hearth!; var built = new List<string>(); w.BlockAccessor.WalkBlocks(hp.AddCopy(-9, -3, -9), hp.AddCopy(9, 5, 9), (b, x, y, z) => { if (b.Code.Path.StartsWith("chiseled")) built.Add($"{x - hp.X},{y - hp.Y},{z - hp.Z}"); });
-            Say($"  hearth ({hp.X - (int)at.X},{hp.Z - (int)at.Z}): {h.Count()} people, nights felt {string.Join("/", h.Select(b => $"{b.Night:0}"))}, losing {string.Join("/", h.Where(b => b.Bed != null).Select(b => $"{S_(b):0.0}"))}, wind {h.First().Lately.WindX:0.0},{h.First().Lately.WindZ:0.0} wet {h.First().Lately.Wet:0.0}, built {built.Count}: {string.Join(" ", built)}");
+            Say($"  hearth ({hp.X - (int)at.X},{hp.Z - (int)at.Z}): {h.Count()} people, nights felt {string.Join("/", h.Select(b => $"{b.Night:0}"))}, losing {string.Join("/", h.Where(b => b.Bed != null).Select(b => $"{S_(b):0.0}"))}, wind {h.First().Lately.WindX:0.0},{h.First().Lately.WindZ:0.0} wet {h.First().Lately.Wet:0.0}, built {built.Count}, shelter {api.ModLoader.GetModSystem<HearthfolkSystem>().Shelter.Progress(hp)}");
         }
         if (Environment.GetEnvironmentVariable("FOLK_SCENE") is { } file) Draw(file);
         Say("  ends: " + string.Join(", ", AiTaskLive.Ends.OrderByDescending(x => x.Value).Select(x => $"{x.Key} {x.Value}")));

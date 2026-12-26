@@ -8,7 +8,7 @@ The code calls itself `hearthfolk` until the name is settled. `tools/rename.sh <
 
 Seven people with nothing. They forage, learn which mushrooms hurt, fetch wood, light a fire, sit by it, sleep, share food and can die.
 
-They also build. Nobody has a plan of a hut. The people at one fire know where the wind and the wet get at the places they sit and sleep, and the next part goes where it keeps out the most: brush screens first, then covers that rest on them. Each part is carved to fit its spot, as an ordinary chiselled block.
+They also build. Nobody has a plan of a hut. The people at one fire know where the wind and the wet get at the places they sit and sleep, and that gives the shelter its shape: how far round the fire it goes, how steep it stands and how far it reaches overhead. It is one continuous form, bent poles with rods woven through them, thatched with pulled grass, or with leafy boughs where no grass grows, in whatever wood is nearby. It is cut into ordinary chiselled blocks only when it is built. The next piece of work goes where it keeps out the most, frame first, then thatch from the ground up.
 
 Nobody follows a schedule. Whenever someone is free they compare everything in reach by what it would do for them against the time it takes, and do the best of it. What a block is good for is read from its own drops, food value and burning properties, so blocks from other mods count too.
 
@@ -16,7 +16,8 @@ Nobody follows a schedule. Whenever someone is free they compare everything in r
 | --- | --- |
 | `src/EntityBehaviorBody.cs` | Warmth, tiredness, and what a person has learned about food |
 | `src/Surroundings.cs` | What lies around, shared by everyone so a crowd costs little |
-| `src/Shelter.cs` | Where the weather gets in, and which part would stop the most of it |
+| `src/Shelter.cs` | Where the weather gets in, and which piece of work would stop the most of it |
+| `src/Hood.cs` | The shape of a shelter, from the people, the wind and the wet |
 | `src/Carving.cs` | The crafts, and the carving they fill in |
 | `src/AiTaskLive.cs` | Weighing what to do next, and doing it |
 | `assets/hearthfolk/entities/peasant.json` | The person. It points to the game's own villager shapes and clothes and copies none of them |
