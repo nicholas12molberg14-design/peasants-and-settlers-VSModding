@@ -38,9 +38,11 @@ public class Shelter(ICoreServerAPI api)
         return loss + Math.Min(1, speed) * 7 * let;
     }
 
+    /// <summary>Something can stand or rest on this: its top is near the top of its block, which a sloping cover's is not, and it is no bush.</summary>
+    bool Carries(BlockPos p) => Stops(p) && Ba.GetBlock(p) is { BlockMaterial: not EnumBlockMaterial.Leaves } b && b.GetCollisionBoxes(Ba, p).Max(x => x.Y2) > .7f;
     bool Holds(BlockPos c, BlockPos? with = null)
     {
-        bool Solid(BlockPos q) => (with != null && q.Equals(with)) || Stops(q);
+        bool Solid(BlockPos q) => (with != null && q.Equals(with)) || Carries(q);
         return Solid(c.DownCopy()) || BlockFacing.HORIZONTALS.Any(f => Solid(c.AddCopy(f).Down()) && Clear(c.AddCopy(f)));
     }
 
@@ -66,8 +68,8 @@ public class Shelter(ICoreServerAPI api)
         float Worth(BlockPos c, int deep) => gain.GetValueOrDefault(c) + (deep == 0 ? 0 : .5f * Rests(c).Where(d => gain.ContainsKey(d) && !Holds(d)).Select(d => Worth(d, deep - 1)).DefaultIfEmpty(0).Max());
         foreach (var c in gain.Keys) if (Holds(c) && Worth(c, 2) is var v && v > .4f)
         {
-            bool over = !Stops(c.DownCopy()); BlockFacing face;
-            if (over) face = BlockFacing.HORIZONTALS.First(f => Stops(c.AddCopy(f).Down()));
+            bool over = !Carries(c.DownCopy()); BlockFacing face;
+            if (over) face = BlockFacing.HORIZONTALS.First(f => Carries(c.AddCopy(f).Down()) && Clear(c.AddCopy(f)));
             else { var s = beds.Average(b => b.w.WindX); var t = beds.Average(b => b.w.WindZ); face = Math.Abs(s) > Math.Abs(t) ? BlockFacing.EAST : BlockFacing.NORTH; }
             best.Add(new(c, face, over, v));
         }

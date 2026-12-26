@@ -34,6 +34,17 @@ public class Watch : ModSystem
         api.Event.RegisterGameTickListener(dt => { foreach (var e in all) if (e.Alive) foreach (var b in e.SidedProperties.Behaviors) if (b is IPhysicsTickable ph) { for (float left = Math.Min(dt, .3f); left > .005f; left -= 1 / 30f) ph.OnPhysicsTick(Math.Min(left, 1 / 30f)); ph.AfterPhysicsTick(1 / 30f); } }, 20);
         api.Event.RegisterGameTickListener(_ => Tell(), 60000); Tell();
     }
+    /// <summary>Writes down everything standing around the busiest fire, so a picture can be made of what they really built.</summary>
+    void Draw(string file)
+    {
+        var h = all.Select(e => e.GetBehavior<EntityBehaviorBody>()?.Hearth).Where(b => b != null).GroupBy(b => b!.ToString()).OrderByDescending(g => g.Count()).FirstOrDefault()?.First(); if (h == null) return; var ba = api.World.BlockAccessor; var o = new List<string>();
+        ba.WalkBlocks(h.AddCopy(-14, -6, -14), h.AddCopy(14, 12, 14), (b, x, y, z) =>
+        {
+            if (b.Id == 0) return; string at = $"{x - h.X} {y - h.Y} {z - h.Z}"; if (ba.GetBlockEntity(new BlockPos(x, y, z)) is BlockEntityMicroBlock m) o.Add($"carved {at} {string.Join(",", m.BlockIds.Select(i => api.World.GetBlock(i).Code.Path))} {string.Join(",", m.VoxelCuboids)}"); else o.Add($"block {at} {b.Code.Path}");
+        });
+        foreach (var e in all) if (e.Alive && e.Pos.DistanceTo(h.ToVec3d()) < 16) o.Add($"person {e.Pos.X - h.X:0.00} {e.Pos.Y - h.Y:0.00} {e.Pos.Z - h.Z:0.00} {e.Pos.Yaw:0.00} {e.Code.Path} {e.GetBehavior<EntityBehaviorBody>().Doing}");
+        System.IO.File.WriteAllLines(file, o);
+    }
     float S_(EntityBehaviorBody b) => api.ModLoader.GetModSystem<HearthfolkSystem>().Shelter.Loss(b.Bed!, b.Lately);
     void Tell()
     {
@@ -45,6 +56,7 @@ public class Watch : ModSystem
             var hp = h.First().Hearth!; var built = new List<string>(); w.BlockAccessor.WalkBlocks(hp.AddCopy(-9, -3, -9), hp.AddCopy(9, 5, 9), (b, x, y, z) => { if (b.Code.Path.StartsWith("chiseled")) built.Add($"{x - hp.X},{y - hp.Y},{z - hp.Z}"); });
             Say($"  hearth ({hp.X - (int)at.X},{hp.Z - (int)at.Z}): {h.Count()} people, nights felt {string.Join("/", h.Select(b => $"{b.Night:0}"))}, losing {string.Join("/", h.Where(b => b.Bed != null).Select(b => $"{S_(b):0.0}"))}, wind {h.First().Lately.WindX:0.0},{h.First().Lately.WindZ:0.0} wet {h.First().Lately.Wet:0.0}, built {built.Count}: {string.Join(" ", built)}");
         }
+        if (Environment.GetEnvironmentVariable("FOLK_SCENE") is { } file) Draw(file);
         Say("  ends: " + string.Join(", ", AiTaskLive.Ends.OrderByDescending(x => x.Value).Select(x => $"{x.Key} {x.Value}")));
         if (!stopping && (min >= Env("FOLK_MINUTES", 5) || all.All(e => !e.Alive))) { stopping = true; float sum = spent.Values.Sum(); Say("time spent: " + string.Join(", ", spent.OrderByDescending(s => s.Value).Select(s => $"{s.Key} {100 * s.Value / sum:0}%"))); api.Server.ShutDown(); }
     }
