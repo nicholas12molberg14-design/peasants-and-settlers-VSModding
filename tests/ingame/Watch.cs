@@ -34,11 +34,17 @@ public class Watch : ModSystem
         api.Event.RegisterGameTickListener(dt => { foreach (var e in all) if (e.Alive) foreach (var b in e.SidedProperties.Behaviors) if (b is IPhysicsTickable ph) { for (float left = Math.Min(dt, .3f); left > .005f; left -= 1 / 30f) ph.OnPhysicsTick(Math.Min(left, 1 / 30f)); ph.AfterPhysicsTick(1 / 30f); } }, 20);
         api.Event.RegisterGameTickListener(_ => Tell(), 60000); Tell();
     }
+    float S_(EntityBehaviorBody b) => api.ModLoader.GetModSystem<HearthfolkSystem>().Shelter.Loss(b.Bed!, b.Lately);
     void Tell()
     {
         var c = api.World.Calendar; var w = api.World; var S = api.ModLoader.GetModSystem<HearthfolkSystem>().Around; var t = w.BlockAccessor.GetClimateAt(at.AsBlockPos, EnumGetClimateMode.NowValues).Temperature; double min = (w.ElapsedMilliseconds - start) / 60000.0;
-        Say($"--- {min:0} min, {c.HourOfDay:0.0}h, {t:0.0} degrees, alive {all.Count(e => e.Alive)}, fires {string.Join(" ", S.Fires(at, 80, 0).Select(f => $"({f.Pos.X - (int)at.X},{f.Pos.Z - (int)at.Z}) {(f.IsBurning ? "lit" : "out")} {(f.fuelBurnTime + (f.fuelStack?.StackSize ?? 0) * 8) * 3.5:0}s"))}");
+        Say($"--- {min:0} min, {c.HourOfDay:0.0}h, {t:0.0} degrees, rain {w.Api.ModLoader.GetModSystem<WeatherSystemBase>().GetPrecipitation(at):0.0}, alive {all.Count(e => e.Alive)}, fires {string.Join(" ", S.Fires(at, 80, 0).Select(f => $"({f.Pos.X - (int)at.X},{f.Pos.Z - (int)at.Z}) {(f.IsBurning ? "lit" : "out")} {(f.fuelBurnTime + (f.fuelStack?.StackSize ?? 0) * 8) * 3.5:0}s"))}");
         foreach (var e in all) Say($"  {HearthfolkSystem.Tell(e)}, felt {e.GetBehavior<EntityBehaviorBody>()?.Felt:0} at ({e.Pos.X - at.X:0},{e.Pos.Y - at.Y:0},{e.Pos.Z - at.Z:0})");
+        foreach (var h in all.Select(e => e.GetBehavior<EntityBehaviorBody>()).Where(b => b?.Hearth != null).GroupBy(b => b.Hearth!.ToString()))
+        {
+            var hp = h.First().Hearth!; var built = new List<string>(); w.BlockAccessor.WalkBlocks(hp.AddCopy(-9, -3, -9), hp.AddCopy(9, 5, 9), (b, x, y, z) => { if (b.Code.Path.StartsWith("chiseled")) built.Add($"{x - hp.X},{y - hp.Y},{z - hp.Z}"); });
+            Say($"  hearth ({hp.X - (int)at.X},{hp.Z - (int)at.Z}): {h.Count()} people, nights felt {string.Join("/", h.Select(b => $"{b.Night:0}"))}, losing {string.Join("/", h.Where(b => b.Bed != null).Select(b => $"{S_(b):0.0}"))}, wind {h.First().Lately.WindX:0.0},{h.First().Lately.WindZ:0.0} wet {h.First().Lately.Wet:0.0}, built {built.Count}: {string.Join(" ", built)}");
+        }
         Say("  ends: " + string.Join(", ", AiTaskLive.Ends.OrderByDescending(x => x.Value).Select(x => $"{x.Key} {x.Value}")));
         if (!stopping && (min >= Env("FOLK_MINUTES", 5) || all.All(e => !e.Alive))) { stopping = true; float sum = spent.Values.Sum(); Say("time spent: " + string.Join(", ", spent.OrderByDescending(s => s.Value).Select(s => $"{s.Key} {100 * s.Value / sum:0}%"))); api.Server.ShutDown(); }
     }

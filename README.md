@@ -8,12 +8,16 @@ The code calls itself `hearthfolk` until the name is settled. `tools/rename.sh <
 
 Seven people with nothing. They forage, learn which mushrooms hurt, fetch wood, light a fire, sit by it, sleep, share food and can die.
 
+They also build. Nobody has a plan of a hut. The people at one fire know where the wind and the wet get at the places they sit and sleep, and the next part goes where it keeps out the most: brush screens first, then covers that rest on them. Each part is carved to fit its spot, as an ordinary chiselled block.
+
 Nobody follows a schedule. Whenever someone is free they compare everything in reach by what it would do for them against the time it takes, and do the best of it. What a block is good for is read from its own drops, food value and burning properties, so blocks from other mods count too.
 
 | File | What it holds |
 | --- | --- |
 | `src/EntityBehaviorBody.cs` | Warmth, tiredness, and what a person has learned about food |
 | `src/Surroundings.cs` | What lies around, shared by everyone so a crowd costs little |
+| `src/Shelter.cs` | Where the weather gets in, and which part would stop the most of it |
+| `src/Carving.cs` | The crafts, and the carving they fill in |
 | `src/AiTaskLive.cs` | Weighing what to do next, and doing it |
 | `assets/hearthfolk/entities/peasant.json` | The person. It points to the game's own villager shapes and clothes and copies none of them |
 

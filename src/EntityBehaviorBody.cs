@@ -17,7 +17,14 @@ public class EntityBehaviorBody(Entity entity) : EntityBehavior(entity)
     public float Warmth { get => T.GetFloat("warmth", .8f); set => T.SetFloat("warmth", GameMath.Clamp(value, 0, 1)); }
     public float Tired { get => T.GetFloat("tired", .3f); set => T.SetFloat("tired", GameMath.Clamp(value, 0, 1)); }
     public string Doing { get => T.GetString("doing", ""); set { if (value != Doing) { T.SetString("doing", value); entity.WatchedAttributes.MarkPathDirty(HearthfolkSystem.Id); } } }
-    public bool Asleep; public float Felt; public string LastHurt = "";
+    /// <summary>The fire this person last fed, lit or warmed at. It is where they drift back to, and so where a place begins.</summary>
+    public BlockPos? Hearth { get => T.GetBlockPos("hearth"); set { if (value != null) T.SetBlockPos("hearth", value); } }
+    /// <summary>Where they last sat or lay by a fire, how it felt there, and the wind and wet of the last days. This is what they build from.</summary>
+    public BlockPos? Bed { get => T.GetBlockPos("bed"); set { if (value != null) T.SetBlockPos("bed", value); } }
+    public float Night { get => T.GetFloat("night", 12); set => T.SetFloat("night", value); }
+    public Weathered Lately => new(T.GetFloat("windx"), T.GetFloat("windz"), T.GetFloat("wet"));
+    Weathered Now(Vec3d at) { var v = entity.World.BlockAccessor.GetWindSpeedAt(at); return new((float)v.X, (float)v.Z, (float)Math.Clamp(entity.World.Api.ModLoader.GetModSystem<WeatherSystemBase>()?.GetPrecipitation(at) ?? 0, 0, 1)); }
+    public bool Asleep, Resting; public float Felt; public string LastHurt = "";
     public override string PropertyName() => Code;
 
     /// <summary>1 = eaten and fine, -1 = seen it hurt somebody, 0 = no idea.</summary>
@@ -28,10 +35,8 @@ public class EntityBehaviorBody(Entity entity) : EntityBehavior(entity)
     public float FeltAt(Vec3d at)
     {
         var w = entity.World; var ba = w.BlockAccessor; var p = at.AsBlockPos; var c = ba.GetClimateAt(p, EnumGetClimateMode.NowValues); float t = c.Temperature; int dim = entity.Pos.Dimension;
-        bool open = ba.GetRainMapHeightAt(p) <= p.Y;
-        if (open) t -= 5 * c.Rainfall * (w.Api.ModLoader.GetModSystem<WeatherSystemBase>()?.GetPrecipitation(at) > .04 ? 1 : 0);
-        t -= (open ? 4 : 1.5f) * (float)Math.Min(1, ba.GetWindSpeedAt(at).Length());
-        t += HearthfolkSystem.Of(w)?.Around.Heat(at, dim) ?? 0;
+        var sys = HearthfolkSystem.Of(w); if (sys != null) t -= sys.Shelter.Loss(p, Now(at));
+        t += sys?.Around.Heat(at, dim) ?? 0;
         int close = w.GetEntitiesAround(at, 1.8f, 1.5f, e => e != entity && e.Alive && e is EntityAgent && e.Properties.Weight > 20).Length;
         return t + Math.Min(6, close * 2f);
     }
@@ -42,6 +47,8 @@ public class EntityBehaviorBody(Entity entity) : EntityBehavior(entity)
         double now = entity.World.Calendar.TotalHours; if (last < 0) last = now; float h = (float)Math.Min(2, now - last); last = now; if (h <= 0) return;
         Felt = FeltAt(entity.Pos.XYZ); bool moving = (entity as EntityAgent)?.Controls.TriesToMove == true; float easy = 9 - (moving ? 5 : 0);
         Warmth += h * GameMath.Clamp((Felt - easy) / 55, -.5f, .45f);
+        var n = Now(entity.Pos.XYZ); var l = Lately; float a = Math.Min(1, h / 18); if (!T.HasAttribute("wet")) a = 1; T.SetFloat("windx", l.WindX + (n.WindX - l.WindX) * a); T.SetFloat("windz", l.WindZ + (n.WindZ - l.WindZ) * a); T.SetFloat("wet", l.Wet + (n.Wet - l.Wet) * a);
+        if (Resting) Night += (Felt - Night) * Math.Min(1, h / 5);
         Tired += Asleep ? -h / 7 : h / 17;
         if (Warmth <= 0)
         {
