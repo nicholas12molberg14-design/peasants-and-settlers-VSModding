@@ -22,5 +22,11 @@
  "hearthfolk:doing-felling-a-tree": "Felling a tree",
  "hearthfolk:doing-finding-a-stone": "Looking for a good stone",
  "hearthfolk:doing-making-a-knife": "Making a knife",
- "hearthfolk:doing-making-an-axe": "Making an axe"
+ "hearthfolk:doing-making-an-axe": "Making an axe",
+ "hearthfolk:doing-making-a-spear": "Making a spear",
+ "hearthfolk:doing-hunting": "Hunting",
+ "hearthfolk:doing-butchering": "Cutting up an animal",
+ "hearthfolk:doing-fetching-a-tool": "Fetching a tool",
+ "hearthfolk:doing-cooking": "Cooking",
+ "hearthfolk:doing-taking-food-off-the-fire": "Taking food off the fire"
 }

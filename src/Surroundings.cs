@@ -9,7 +9,7 @@ using Vintagestory.GameContent;
 namespace Hearthfolk;
 
 /// <summary>What somebody gets out of a block, with bare hands or with a tool. Read from the block's own drops, nutrition and burning properties, so blocks from other mods count too.</summary>
-public readonly record struct Gives(float Satiety, float BurnSeconds, float Work, string? FoodCode, bool Fruits, int Straw = 0, CollectibleObject? Stone = null, bool Tree = false, float Sticks = 0);
+public readonly record struct Gives(float Satiety, float BurnSeconds, float Work, string? FoodCode, bool Fruits, int Straw = 0, CollectibleObject? Stone = null, bool Tree = false, float Sticks = 0, bool Root = false);
 
 /// <summary>What lies around, remembered per 16x16 patch and looked at again now and then. Everyone shares one look, so a crowd costs no more than one pair of eyes.</summary>
 public class Surroundings(ICoreServerAPI api, Tools tools)
@@ -22,11 +22,19 @@ public class Surroundings(ICoreServerAPI api, Tools tools)
     /// <summary>What a block gives with this tool in hand, or with none.</summary>
     public Gives Of(Block b, Item? tool = null) { if (!tables.TryGetValue(tool?.Id ?? 0, out var t)) tables[tool?.Id ?? 0] = t = api.World.Blocks.Select(x => Read(x, tool)).ToArray(); return b.Id < t.Length ? t[b.Id] : default; }
     /// <summary>The best of what they could do with it, going by everything they carry.</summary>
-    public Gives Best(Block b, List<Item> held, out Item? with) { with = null; var g = Of(b); foreach (var t in held) { var h = Of(b, t); if (h.Work > 0 && (g.Work <= 0 || h.Tree || h.Straw / h.Work > g.Straw / g.Work || h.BurnSeconds / h.Work > g.BurnSeconds / g.Work)) { g = h; with = t; } } return g; }
+    public Gives Best(Block b, List<Item> held, out Item? with) { with = null; var g = Of(b); foreach (var t in held) { var h = Of(b, t); if (h.Work > 0 && (g.Work <= 0 || h.Tree || h.Straw / h.Work > g.Straw / g.Work || h.Satiety > g.Satiety || h.BurnSeconds / h.Work > g.BurnSeconds / g.Work)) { g = h; with = t; } } return g; }
     bool Any(Block b) => Of(b).Work > 0 || tools.Kinds.Any(k => Of(b, k.Tool).Work > 0);
 
     /// <summary>How long one of these burns. The game lets a fresh flower burn like a stick; living plants are too green to.</summary>
     public static float Burn(CollectibleObject? c) => c is Block { BlockMaterial: EnumBlockMaterial.Plant or EnumBlockMaterial.Leaves } ? 0 : c?.CombustibleProps is { BurnTemperature: >= 500, BurnDuration: > 0 } p ? p.BurnDuration : 0;
+    /// <summary>What this turns into over an open fire, if that is something to eat. The game says so for roots, meat, dough and whatever other mods add.</summary>
+    public static (CollectibleObject food, float satiety)? Cooked(CollectibleObject? c)
+    {
+        if (c?.CombustibleProps is not { RequiresContainer: false, MeltingPoint: < 600, SmeltedStack.ResolvedItemstack: { } done } p || done.Collectible.NutritionProps is not { Satiety: > 0, FoodCategory: not EnumFoodCategory.NoNutrition } n) return null;
+        return (done.Collectible, n.Satiety * done.StackSize / Math.Max(1, p.SmeltedRatio));
+    }
+    static Block? Stub(IWorldAccessor w, Block b) => b is BlockReeds && b.Variant["state"] == "normal" ? w.GetBlock(b.CodeWithVariants(["habitat", "state"], ["land", "harvested"])) : null;
+    public Block? Stub(Block b) => Stub(api.World, b);
     Gives Read(Block b, Item? tool)
     {
         if (b.Id == 0 || b.Code == null) return default;
@@ -40,14 +48,16 @@ public class Surroundings(ICoreServerAPI api, Tools tools)
         float speed = tool?.MiningSpeed != null && tool.MiningSpeed.TryGetValue(b.BlockMaterial, out float sp) ? Math.Max(1, sp) : 1;
         // a whole tree comes down with an axe; how much wood is in it shows only by looking at the tree
         if (tool is ItemAxe && b is BlockLog && b.Variant["type"] == "grown") return new(0, Burn(b.Drops?.FirstOrDefault()?.ResolvedItemstack?.Collectible), b.Resistance / speed, null, false, 0, null, true, 6);
-        // loose, soft, growing things only: no crops, nothing placed, nothing that needs a tool
-        if (b.RequiredMiningTier > 0 || b.Resistance > 2 || b is BlockCrop || b.Variant["type"] == "placed" || b.EntityClass != null) return default;
+        // reeds: tear one out and the root stays behind; cut it, and the root can be dug
+        if (tool?.Tool == EnumTool.Knife && Stub(b) is { } stub && Read(stub, null) is { Satiety: > 0 } root) return root with { Work = root.Work + 1.5f, Root = true };
+        // loose, soft, growing things only: nothing placed, nothing that needs a tool
+        if (b.RequiredMiningTier > 0 || b.Resistance > 2 || b.Variant["type"] == "placed" || b.EntityClass != null && b is not BlockReeds) return default;
         if (b.BlockMaterial is not (EnumBlockMaterial.Plant or EnumBlockMaterial.Leaves) && !b.Code.Path.StartsWith("loose")) return default;
         float sat = 0, burn = 0, sticks = 0; string? food = null; CollectibleObject? stone = null;
         foreach (var d in b.Drops ?? []) if ((d.Tool == null || d.Tool == tool?.Tool) && d.ResolvedItemstack?.Collectible is { } c)
         {
-            float n = Math.Min(1, d.Quantity.avg) * d.ResolvedItemstack.StackSize; if (tools.Useful(c)) { stone = c; continue; } if (d.Tool != null) continue;
-            if (c.NutritionProps is { Satiety: > 0 } nu && nu.FoodCategory != EnumFoodCategory.NoNutrition) { sat += n * nu.Satiety; food = c.Code.ToString(); } else { burn += n * Burn(c); if (c.Code.Path == "stick") sticks += n; }
+            float n = Math.Min(12, d.Quantity.avg) * d.ResolvedItemstack.StackSize; if (tools.Useful(c)) { stone = c; continue; } if (d.Tool != null) continue;
+            if (c.NutritionProps is { Satiety: > 0 } nu && nu.FoodCategory != EnumFoodCategory.NoNutrition) { sat += n * nu.Satiety; food = c.Code.ToString(); } else if (Cooked(c) is { } meal) { sat += n * meal.satiety * .8f; food = meal.food.Code.ToString(); } else { burn += n * Burn(c); if (c.Code.Path == "stick") sticks += n; }
         }
         int straw = Craft.Stalks(b); bool cut = straw > 0 && tool != null && b.Drops!.Any(d => d.Tool == tool.Tool && Craft.Straw(d.Code?.Path));
         // torn out by hand, half the stalks are wasted and it hurts; a blade takes them at a stroke
@@ -64,7 +74,8 @@ public class Surroundings(ICoreServerAPI api, Tools tools)
             p.Set(cx * Patch + x, 0, cz * Patch + z); int top = ba.GetTerrainMapheightAt(p);
             for (int y = top - 1; y <= top + 4; y++)
             {
-                p.Y = y; var b = ba.GetBlock(p); if (b.Id == 0) continue; if (ba.GetBlock(p, BlockLayersAccess.Fluid).IsLiquid()) continue; // nobody dives for it
+                p.Y = y; var b = ba.GetBlock(p); if (b.Id == 0) continue; if (b is not BlockReeds && ba.GetBlock(p, BlockLayersAccess.Fluid).IsLiquid()) continue; // nobody dives for it
+                if (b is BlockCrop && ba.GetBlock(p.DownCopy()) is BlockFarmland) continue; // somebody sowed that
                 if (Any(b)) { if (b is not BlockLog || ba.GetBlock(p.DownCopy()) is { BlockMaterial: EnumBlockMaterial.Soil or EnumBlockMaterial.Gravel or EnumBlockMaterial.Sand or EnumBlockMaterial.Stone }) s.Things.Add(p.Copy()); } else if (b.HasBehavior<BlockBehaviorHeatSource>() || b is BlockFirepit) s.Fires.Add(p.Copy());
             }
         }
@@ -95,6 +106,11 @@ public class Surroundings(ICoreServerAPI api, Tools tools)
         float h = 0; foreach (var f in Fires(at, 8, dim)) { double d = at.DistanceTo(f.Pos.ToVec3d().Add(.5, .3, .5)); h += f.GetHeatStrength(api.World, f.Pos, at.AsBlockPos) * 3.2f / (float)(1 + d * d / 4); }
         return Math.Min(h, 32);
     }
+
+    // a cliff that beat one of them is known to all, until they have had time to forget it
+    readonly Dictionary<(int, int, int, int), long> cliffs = []; static (int, int, int, int) Crag(BlockPos p) => (p.X >> 4, p.Y >> 3, p.Z >> 4, p.dimension);
+    public void Beaten(BlockPos p) => cliffs[Crag(p)] = api.World.ElapsedMilliseconds + 180000;
+    public bool Sheer(BlockPos p) => cliffs.TryGetValue(Crag(p), out long t) && t > api.World.ElapsedMilliseconds;
 
     // people can see where somebody else is already heading
     public bool Free(BlockPos p, long who) => !taken.TryGetValue(p, out var t) || t.who == who || t.until < api.World.ElapsedMilliseconds;

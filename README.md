@@ -12,6 +12,8 @@ They also build. Nobody has a plan of a hut. The people at one fire know where t
 
 Tools come from the same weighing. Nobody is told to make an axe. When somebody sees that cutting a tree or a patch of grass would beat what their hands can do, by more than it costs to find a stone and strike it, they do that first. Which tools a stone and a stick can make, and what each is good for, is read from the game's own recipes, drops and mining speeds. Unsure hands break the stone about half the time and get better by doing it or watching. Tools wear out.
 
+They eat what the land has. A knife gets the roots of reeds, wild crops are anyone's, and whatever the game says turns into food over a fire goes on the fire. They hunt when the meat on an animal is worth the walk and the throws it would take. A thrown spear is a real thing in the air: how far it strays comes from the thrower's practice, and it hits what it meets. Animals that run from players run from these people too, from as far off as they notice a player on tiptoe. Nobody hunts what bites back, what is tame, or what is swimming, and nobody throws with a person in the way. Where the land is poor, hungry people go farther. By the fire they tell each other which foods made them ill, and those who have food give some to those who have less.
+
 Nobody follows a schedule. Whenever someone is free they compare everything in reach by what it would do for them against the time it takes, and do the best of it. What a block is good for is read from its own drops, food value and burning properties, so blocks from other mods count too.
 
 | File | What it holds |
@@ -21,6 +23,7 @@ Nobody follows a schedule. Whenever someone is free they compare everything in r
 | `src/Shelter.cs` | Where the weather gets in, and which piece of work would stop the most of it |
 | `src/Hood.cs` | The shape of a shelter, from the people, the wind and the wet |
 | `src/Tools.cs` | Which tools can be made from a stone and a stick |
+| `src/Game.cs` | Animals as food: what is on them, how near they let people come, and throwing |
 | `src/Carving.cs` | The crafts, and the carving they fill in |
 | `src/AiTaskLive.cs` | Weighing what to do next, and doing it |
 | `assets/hearthfolk/entities/peasant.json` | The person. It points to the game's own villager shapes and clothes and copies none of them |
@@ -40,6 +43,6 @@ Put the zip from `build/` in your `Mods` folder. In a world, with creative right
 
 ## Test it
 
-`VINTAGE_STORY=<server folder> sh tests/ingame/run.sh [seed] [port]` starts a real server, puts seven people in a wild spot and writes down what happens every minute. `FOLK_MINUTES`, `FOLK_HOUR` and `FOLK_DAY` set how long and when. Two real minutes are one game hour.
+`VINTAGE_STORY=<server folder> sh tests/ingame/run.sh [seed] [port]` starts a real server, puts seven people in a wild spot and writes down what happens every minute. `FOLK_MINUTES`, `FOLK_HOUR` and `FOLK_DAY` set how long and when. Two real minutes are one game hour. `FOLK_GAME` takes a list of animals to put nearby, and gives everyone a spear and a knife, to watch the hunting by itself.
 
 Never commit game files or DLLs here.

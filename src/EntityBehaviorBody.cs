@@ -41,6 +41,9 @@ public class EntityBehaviorBody(Entity entity) : EntityBehavior(entity)
     public int Knows(string food) => T.GetTreeAttribute("food")?.GetInt(food) ?? 0;
     public void Learn(string food, bool bad) { var t = T.GetOrAddTreeAttribute("food"); if (bad || t.GetInt(food) == 0) t.SetInt(food, bad ? -1 : 1); }
 
+    /// <summary>By the fire they tell each other what made them ill. What is good they keep to finding out for themselves.</summary>
+    void Tell(EntityBehaviorBody other) { if (T.GetTreeAttribute("food") is { } mine) foreach (var f in mine) if (f.Value is IntAttribute { value: < 0 } && other.Knows(f.Key) >= 0) other.Learn(f.Key, true); }
+
     /// <summary>How often they have done a thing, or a third as much for having watched it done. Hands get surer with it.</summary>
     public float Practice(string craft) => T.GetTreeAttribute("practice")?.GetFloat(craft) ?? 0;
     public void Practise(string craft, float by = 1) { var t = T.GetOrAddTreeAttribute("practice"); t.SetFloat(craft, t.GetFloat(craft) + by); }
@@ -62,6 +65,7 @@ public class EntityBehaviorBody(Entity entity) : EntityBehavior(entity)
         _ = Person; Slept(now); Felt = FeltAt(entity.Pos.XYZ); bool moving = (entity as EntityAgent)?.Controls.TriesToMove == true; float easy = 9 - (moving ? 5 : 0);
         Warmth += h * GameMath.Clamp((Felt - easy) / 55, -.5f, .45f);
         var n = Now(entity.Pos.XYZ); var l = Lately; float a = Math.Min(1, h / 18); if (!T.HasAttribute("wet")) a = 1; T.SetFloat("windx", l.WindX + (n.WindX - l.WindX) * a); T.SetFloat("windz", l.WindZ + (n.WindZ - l.WindZ) * a); T.SetFloat("wet", l.Wet + (n.Wet - l.Wet) * a);
+        if (Resting) foreach (var e in entity.World.GetEntitiesAround(entity.Pos.XYZ, 6, 3, e => e != entity && e.Alive)) if (e.GetBehavior<EntityBehaviorBody>() is { } other) Tell(other);
         if (Resting) Night += (Felt - Night) * Math.Min(1, h / 5);
         Tired += Asleep ? -h / 7 : h / 17;
         if (Warmth <= 0)

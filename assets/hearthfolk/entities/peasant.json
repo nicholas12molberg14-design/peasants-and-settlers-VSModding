@@ -387,6 +387,15 @@
     "weight": 6
    },
    {
+    "code": "throw",
+    "animation": "balanced-stone-throw",
+    "animationSpeed": 1,
+    "blendMode": "Average",
+    "easeInSpeed": 4,
+    "easeOutSpeed": 4,
+    "weight": 6
+   },
+   {
     "code": "look",
     "animation": "balanced-idlelook",
     "animationSpeed": 1,
@@ -535,7 +544,10 @@
       "seekingRange": 14,
       "fleeingDistance": 22,
       "animation": "run",
-      "animationSpeed": 1.6
+      "animationSpeed": 1.6,
+      "skipEntityCodes": [
+       "*-baby-*"
+      ]
      },
      {
       "code": "hearthfolk.live",
