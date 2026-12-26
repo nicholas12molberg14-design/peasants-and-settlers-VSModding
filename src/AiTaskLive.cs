@@ -18,17 +18,33 @@ public class Act(string name, float worth, Vec3d at, float reach, float seconds,
 /// <summary>There is no schedule. Whenever somebody is free they weigh what is in reach by what it would do for them against the time it takes, and do the best of it.</summary>
 public class AiTaskLive : AiTaskBase
 {
-    const float BlocksPerSecond = 2.2f, Pace = .022f, Reserve = 1100, FuelValue = .22f, Corner = .35f; // Corner: how near each turn of a path has to be passed; more and they cut into hillsides
+    const float BlocksPerSecond = 2.2f, Pace = .022f, Reserve = 1100, FuelValue = .22f, Corner = .35f, Striking = 18; // Corner: how near each turn of a path has to be passed; more and they cut into hillsides
     readonly EntityBehaviorBody body; Act? act; bool there, failed, again; float clock; int stage; string? playing;
     readonly Dictionary<BlockPos, long> hopeless = []; string why = ""; Vec3d from = new(), here_ = new();
     /// <summary>How things people tried have ended, for the test and for finding out why somebody is stuck.</summary>
     public static readonly Dictionary<string, int> Ends = [];
     void End(string how) { string k = act!.Name + ": " + how; Ends[k] = Ends.GetValueOrDefault(k) + 1; }
-    Surroundings Around => HearthfolkSystem.Of(world)!.Around; Shelter Shelter => HearthfolkSystem.Of(world)!.Shelter;
+    Surroundings Around => HearthfolkSystem.Of(world)!.Around; Shelter Shelter => HearthfolkSystem.Of(world)!.Shelter; Tools Tools => HearthfolkSystem.Of(world)!.Tools;
     public AiTaskLive(EntityAgent e, JsonObject task, JsonObject ai) : base(e, task, ai) { body = e.GetBehavior<EntityBehaviorBody>() ?? throw new InvalidOperationException("hearthfolk.live needs hearthfolk.body listed before taskai"); MinCooldownMs = 150; MaxCooldownMs = 700; }
 
     // ---- what I have
     IEnumerable<ItemSlot> Pack => (entity.GetBehavior<EntityBehaviorVillagerInv>()?.Inventory ?? Enumerable.Empty<ItemSlot>()).Where(s => !s.Empty);
+    /// <summary>What a thing is worth keeping when the arms are full.</summary>
+    float Keep(ItemStack s)
+    {
+        var c = s.Collectible; if (c.Tool is { } k) return Pack.Count(x => x.Itemstack.Collectible.Tool == k) > 1 ? 5 : 1e6f; if (Wanted(c)) return 300;
+        return FoodIn(s) * Trust(c.Code.ToString()) + Math.Min(2000, FuelIn(s)) * .15f + (c.Code.Path == "stick" ? Math.Min(24, s.StackSize) * 12 : 0) + (Craft.Straw(c.Code.Path) ? Math.Min(24, s.StackSize) * 10 : 0);
+    }
+    bool Wanted(CollectibleObject stone) => Tools.All.Any(m => m.Stone == stone && !Pack.Any(s => s.Itemstack.Collectible.Tool == m.Kind));
+    /// <summary>The slot this would go in: a stack like it, an empty one, or the least worth keeping if this is worth more.</summary>
+    bool Room(ItemStack s, out ItemSlot? drop)
+    {
+        drop = null; var inv = entity.GetBehavior<EntityBehaviorVillagerInv>()?.Inventory; if (inv == null) return false;
+        if (inv.Any(x => x.Empty || x.Itemstack.Collectible == s.Collectible && x.StackSize < s.Collectible.MaxStackSize)) return true;
+        drop = inv.MinBy(x => Keep(x.Itemstack)); return drop != null && Keep(s) > 1.3f * Keep(drop.Itemstack);
+    }
+    List<Item> Held => Pack.Select(s => s.Itemstack.Collectible).OfType<Item>().Where(i => i.Tool != null).Distinct().ToList();
+    Making? Strikes(EnumTool kind, CollectibleObject stone) => Tools.All.Find(m => m.Kind == kind && m.Stone == stone);
     static float FoodIn(ItemStack s) => s.Collectible.NutritionProps is { Satiety: > 0, FoodCategory: not EnumFoodCategory.NoNutrition } n ? n.Satiety * s.StackSize : 0;
     static float FuelIn(ItemStack s) => s.Collectible.NutritionProps == null && !Craft.Straw(s.Collectible.Code.Path) ? Surroundings.Burn(s.Collectible) * s.StackSize * 3.5f : 0;
     float Trust(string code) => body.Knows(code) switch { < 0 => 0, 0 => .25f, _ => 1 };
@@ -38,7 +54,14 @@ public class AiTaskLive : AiTaskBase
     /// <summary>What could hurt them, judged by whether it bites and not by its name.</summary>
     static bool Bites(Entity e) => e.Alive && !e.HasBehavior<EntityBehaviorBody>() && e is not EntityPlayer && e.GetBehavior<EntityBehaviorTaskAI>()?.TaskManager.AllTasks.Any(t => t is AiTaskMeleeAttack or AiTaskMeleeAttackR) == true;
     Entity[] dangers = []; int baffled;
-    void Offer(ref Act? best, Act a) { if (a.Reach < 50) foreach (var d in dangers) { double q = d.Pos.DistanceTo(a.At); if (q < 18) a.Worth *= (float)(.05 + .95 * q * q / 324); } if (a.Worth <= .01f || (a.Reach < 50 && hopeless.TryGetValue(a.At.AsBlockPos, out long t) && t > world.ElapsedMilliseconds)) return; if (best == null || a.Worth > best.Worth) best = a; }
+    void Offer(ref Act? best, Act a) { if (a.Reach < 50) foreach (var d in dangers) { double q = d.Pos.DistanceTo(a.At); if (q < 18) a.Worth *= (float)(.05 + .95 * q * q / 324); } if (a.Worth <= .01f || (a.Reach < 50 && Hopeless(a.At.AsBlockPos))) return; if (best == null || a.Worth > best.Worth) best = a; }
+    /// <summary>How much longer the way is than it looks, for the open water they can see lying across it.</summary>
+    float Round(Vec3d to)
+    {
+        var o = entity.Pos.XYZ; double d = Math.Sqrt((to.X - o.X) * (to.X - o.X) + (to.Z - o.Z) * (to.Z - o.Z)); int n = (int)(d / 2.5), wet = 0; var ba = world.BlockAccessor; var p = new BlockPos(entity.Pos.Dimension);
+        for (int i = 1; i < n; i++) { double f = i / (double)n; p.Set((int)(o.X + (to.X - o.X) * f), 0, (int)(o.Z + (to.Z - o.Z) * f)); p.Y = ba.GetRainMapHeightAt(p); if (ba.GetBlock(p, BlockLayersAccess.Fluid).IsLiquid()) wet++; }
+        return 1 + 1.5f * wet;
+    }
     float Walk(Vec3d to) => (float)entity.Pos.XYZ.DistanceTo(to) / BlocksPerSecond;
 
     Act? Choose()
@@ -89,41 +112,63 @@ public class AiTaskLive : AiTaskBase
         if (body.Tired > .3f) Offer(ref best, new("sleeping", Sleepy(dark) * (body.Warmth > .4f ? .8f : .3f), here, 99, 600, "sleep", null) { Until = Woken });
 
         // ---- the place they sleep: what would keep the most weather out, against the work of putting it up
-        int sticks = Pack.Where(s => s.Itemstack.Collectible.Code.Path == "stick").Sum(s => s.StackSize), straw = Pack.Where(s => Craft.Straw(s.Itemstack.Collectible.Code.Path)).Sum(s => s.StackSize); float buildWorth = 0, strawWorth = 0;
+        int sticks = Pack.Where(s => s.Itemstack.Collectible.Code.Path == "stick").Sum(s => s.StackSize), straw = Pack.Where(s => Craft.Straw(s.Itemstack.Collectible.Code.Path)).Sum(s => s.StackSize); float stickWorth = 0, strawWorth = 0;
         if (hearth != null && body.Bed != null && Shelter.Next(body.Hearth!, Sleepers).Find(q => Around.Free(q.Pos, entity.EntityId)) is { } part)
         {
             // cold nights are remembered; people who slept warm have less reason to bother
             float care = .3f + GameMath.Clamp((20 - body.Night) / 14, 0, 1.3f), all = part.Gain * care * 40; var at = part.Pos.ToVec3d().Add(.5, 0, .5);
-            if (sticks >= part.Sticks && straw >= part.Straw) Offer(ref best, new("building", all / (Walk(at) + 10) * 6 * Sight(dark), at, 2.8f, 9, "work", () => Build(part), part.Pos)); else { if (sticks < part.Sticks) buildWorth = all / (part.Sticks * 8 * 3.5f) * .8f; if (straw < part.Straw) strawWorth = all / part.Straw * .8f; }
+            if (sticks >= part.Sticks && straw >= part.Straw) Offer(ref best, new("building", all / (Walk(at) + 10) * 6 * Sight(dark), at, 2.8f, 9, "work", () => Build(part), part.Pos)); else { if (sticks < part.Sticks) stickWorth = all / part.Sticks * .8f; if (straw < part.Straw) strawWorth = all / part.Straw * .8f; }
             // while at it, bring enough for the next few pieces too
             if (straw < 16 && Shelter.Next(body.Hearth!, Sleepers).Any(q => q.Straw > 0)) strawWorth = Math.Max(strawWorth, all / 4 * .3f);
         }
 
         // ---- what the land offers, each by what it is worth to me and how long it takes
-        float have = full * (hunger?.MaxSaturation ?? 1500) + food, lack = Math.Max(0, 1 - have / ((hunger?.MaxSaturation ?? 1500) + Reserve)), needWood = Math.Max(0, 1 - (stocked + fuel) / Math.Max(60, wanted)), seen = Sight(dark);
-        float foodWorth = lack * lack * .30f + (full < .25f ? .2f : 0), fuelWorth = Math.Max(needWood * chill * FuelValue, buildWorth); bool foodAbout = false, woodAbout = false; BlockPos? near = null; Gives gives = default; float bw = 0;
+        float have = full * (hunger?.MaxSaturation ?? 1500) + food, lack = Math.Max(0, 1 - have / ((hunger?.MaxSaturation ?? 1500) + Reserve)), lying = 0, twigs = 0, needWood = Math.Max(0, 1 - (stocked + fuel) / Math.Max(60, wanted)), seen = Sight(dark);
+        foreach (var e in world.GetEntitiesAround(here, 14, 5, e => e is EntityItem { Itemstack: not null })) { var s = ((EntityItem)e).Itemstack; lying += FuelIn(s); if (s.Collectible.Code.Path == "stick") twigs += s.StackSize; }
+        float foodWorth = lack * lack * .30f + (full < .25f ? .2f : 0), fuelWorth = needWood * chill * FuelValue, freshWorth = Math.Max(0, 1 - (stocked + fuel + lying) / Math.Max(60, wanted)) * chill * FuelValue; // wood already lying about is wood nobody has to cut
+         bool foodAbout = false, woodAbout = false; BlockPos? near = null; Gives gives = default; float bw = 0;
+        var held = Held; var lacking = Tools.Kinds.Where(k => !held.Any(t => t.Tool == k.Kind)).ToList(); var would = new float[lacking.Count]; var stones = new (BlockPos? at, float time)[lacking.Count];
+        float Good(in Gives g) => g.FoodCode == null ? 0 : g.Satiety * foodWorth * Trust(g.FoodCode);
+        // in wet country the trees over a fire are what keeps it burning, and those they leave alone
+        var home_ = fire?.Pos ?? body.Hearth; var roof = home_ != null && Math.Max(rain, body.Lately.Wet) > .15f && Lasts(home_, 1) == 1 ? home_ : null;
+        // nobody can use more of a tree than the fire takes in a night
+        float Worth(Gives g, BlockPos p, float walk) { if (g.Tree) { if (freshWorth <= 0 && stickWorth <= 0) return 0; if (roof != null && p.DistanceTo(roof) < 7) return 0; int n = Around.Trunk(p); g = g with { BurnSeconds = Math.Min(700, g.BurnSeconds * n), Work = 2 + g.Work * n * .6f }; } return (Good(g) + g.BurnSeconds * 3.5f * freshWorth + g.Sticks * stickWorth / (1 + twigs / 3) + g.Straw * strawWorth) * seen / (walk + g.Work + 1.5f) * 6; }
         foreach (var p in Around.Things(here, 34, dim))
         {
-            var g = Around.Of(ba.GetBlock(p)); if (g.Work <= 0) continue; float good = g.FoodCode == null ? 0 : g.Satiety * foodWorth * Trust(g.FoodCode), v = (good + g.BurnSeconds * 3.5f * fuelWorth + g.Straw * strawWorth) * seen;
-            if (v <= 0) continue; if (good > 0) foodAbout = true; if (g.BurnSeconds > 0) woodAbout = true; double dx = p.X + .5 - here.X, dy = p.Y - here.Y, dz = p.Z + .5 - here.Z; float time = (float)Math.Sqrt(dx * dx + dy * dy * 6 + dz * dz) / BlocksPerSecond + g.Work + 1.5f; v = v / time * 6;
-            if (v <= bw || !Around.Free(p, entity.EntityId) || (hopeless.TryGetValue(p, out long t) && t > world.ElapsedMilliseconds) || Around.Now(p).Work <= 0 || world.Claims.Get(p)?.Length > 0) continue;
-            bw = v; near = p; gives = g;
+            var block = ba.GetBlock(p); double dx = p.X + .5 - here.X, dy = p.Y - here.Y, dz = p.Z + .5 - here.Z; if (dx * dx + dz * dz > 34 * 34) continue; float walk = (float)Math.Sqrt(dx * dx + dy * dy * 6 + dz * dz) / BlocksPerSecond * (1 + .5f * Math.Min(3, baffled)); // whoever keeps finding no way there tries nearer by
+            var g = Around.Best(block, held, out _); bool Out() => !Around.Free(p, entity.EntityId) || Hopeless(p) || world.Claims.Get(p)?.Length > 0;
+            // what this would be worth to them if they had the tool for it
+            for (int k = 0; k < would.Length; k++) { var h = Around.Of(block, lacking[k].Tool); if (h.Work > 0 && (h.Tree || h.Straw != g.Straw) && Worth(h, p, walk) > would[k]) would[k] = Math.Max(would[k], Worth(h, p, walk * Round(p.ToVec3d()))); if (g.Stone != null && (stones[k].at == null || walk < stones[k].time) && Strikes(lacking[k].Kind, g.Stone) != null && !Out() && walk * Round(p.ToVec3d()) is var way && (stones[k].at == null || way < stones[k].time)) stones[k] = (p, way); }
+            if (g.Work <= 0) continue; float v = Worth(g, p, walk);
+            if (v <= 0) continue; if (Good(g) > 0) foodAbout = true; if (g.BurnSeconds > 0) woodAbout = true;
+            if (v > bw) v = Worth(g, p, walk * Round(p.ToVec3d()));
+            if (v <= bw || Out() || Around.Now(p, held, out _).Work <= 0) continue;
+            bw = v; near = p; gives = Around.Now(p, held, out _);
         }
-        if (near != null) Offer(ref best, new(gives.Satiety * foodWorth > gives.BurnSeconds * 3.5f * fuelWorth ? "gathering food" : gives.Straw > 0 ? "pulling grass" : "gathering wood", bw, near.ToVec3d().Add(.5, 0, .5), 2.4f, gives.Work, "gather", () => Pick(near), near));
+        if (near != null) Offer(ref best, new(gives.Tree ? "felling a tree" : gives.FoodCode != null && gives.Satiety * foodWorth > gives.BurnSeconds * 3.5f * freshWorth ? "gathering food" : gives.Straw > 0 ? "pulling grass" : "gathering wood", bw, near.ToVec3d().Add(.5, 0, .5), 2.4f, gives.Work, gives.Tree ? "work" : "gather", () => Pick(near), near));
+        // ---- a tool is worth what it would add to the next stretch of work, against the time it takes to find a stone and strike it
+        for (int k = 0; k < would.Length; k++)
+        {
+            float gain = would[k] - bw; if (gain <= 0) continue; var kind = lacking[k].Kind; string name = kind.ToString().ToLowerInvariant();
+            if (Pack.Select(s => Strikes(kind, s.Itemstack.Collectible)).FirstOrDefault(m => m != null) is { } make) { if (sticks > 0) Offer(ref best, new($"making {("aeiou".Contains(name[0]) ? "an" : "a")} {name}", gain * 15 * 6 / Striking, here, 99, Striking, "work", () => Strike(make))); }
+            else if (stones[k].at is { } st) Offer(ref best, new("finding a stone", gain * 15 * 6 / (Striking + stones[k].time), st.ToVec3d().Add(.5, 0, .5), 2.2f, 1.2f, "gather", () => Pick(st), st));
+        }
 
         // ---- anything lying about, whoever dropped it
         foreach (var e in world.GetEntitiesAround(here, 12, 4, e => e is EntityItem { Itemstack: not null }))
         {
-            var s = ((EntityItem)e).Itemstack; float v = (FoodIn(s) * Trust(s.Collectible.Code.ToString()) * Math.Max(foodWorth, .02f) + FuelIn(s) * Math.Max(fuelWorth, .01f)) / (Walk(e.Pos.XYZ) + 1) * 6; var at = e.Pos.AsBlockPos;
-            if (Around.Free(at, entity.EntityId)) Offer(ref best, new("picking up", v, e.Pos.XYZ, 1.6f, .7f, "gather", () => PickUp(e), at));
+            var s = ((EntityItem)e).Itemstack; float v = (FoodIn(s) * Trust(s.Collectible.Code.ToString()) * Math.Max(foodWorth, .02f) + FuelIn(s) * Math.Max(fuelWorth, .01f) + (s.Collectible.Code.Path == "stick" ? s.StackSize * stickWorth : 0)) / (Walk(e.Pos.XYZ) + 1) * 6; var at = e.Pos.AsBlockPos; if (v <= 0 || !Room(s, out _)) continue;
+            if (Around.Free(at, entity.EntityId)) Offer(ref best, new("picking up", v, e.Pos.XYZ, 1.6f, .7f, "gather", () => Sweep(e.Pos.XYZ), at));
         }
         // ---- somebody nearby with more than they need
         if (full < .45f && food < 80) foreach (var e in world.GetEntitiesAround(here, 24, 8, e => e != entity && e.Alive && e.HasBehavior<EntityBehaviorBody>()))
             if (Live(e) is { } other && other.Food - 250 is > 0 and var spare) Offer(ref best, new("asking for food", (1 - full) * (1 - full) * 40 * Math.Min(1, spare / 400) / (1 + Walk(e.Pos.XYZ) / 15), e.Pos.XYZ, 2.5f, 2, "ask", () => other.Share(this)));
 
         // ---- nothing better: go and see what is over there, all the more for want of something that is nowhere in sight
-        double a = world.Rand.NextDouble() * Math.PI * 2, r = 10 + world.Rand.NextDouble() * (lack > .5f ? 34 : 14); var home = lack > .7f ? company ?? here : hearth ?? fire?.Pos.ToVec3d() ?? company ?? here; var to = home.AddCopy(Math.Cos(a) * r, 0, Math.Sin(a) * r); to.Y = ba.GetTerrainMapheightAt(to.AsBlockPos) + 1;
-        Offer(ref best, new("looking around", (.8f + lack * (foodAbout ? 2 : 5) + (woodAbout ? 0 : needWood * chill * 2)) * (1 - .6f * dark), to, 2, 2, "look", null, to.AsBlockPos));
+        var home = lack > .7f ? company ?? here : hearth ?? fire?.Pos.ToVec3d() ?? company ?? here; Vec3d? to = null;
+        // some dry ground they can see from here
+        for (int i = 0; i < 6 && to == null; i++) { double a = world.Rand.NextDouble() * Math.PI * 2, r = (10 + world.Rand.NextDouble() * (lack > .5f ? 34 : 14)) / (1 + .4 * baffled); var t = home.AddCopy(Math.Cos(a) * r, 0, Math.Sin(a) * r); t.Y = ba.GetTerrainMapheightAt(t.AsBlockPos) + 1; if (Standable(ba, t.AsBlockPos) && !Hopeless(t.AsBlockPos)) to = t; }
+        if (to != null)         Offer(ref best, new("looking around", (.8f + lack * (foodAbout ? 2 : 5) + (woodAbout ? 0 : needWood * chill * 2)) * (1 - .6f * dark) / Round(to), to, 2, 2, "look", null, to.AsBlockPos));
         // a fire they know is a reason to come back, the more so as it gets dark
         if (hearth != null && here.DistanceTo(hearth) is > 8 and var gone) Offer(ref best, new("going home", Math.Min(1, (float)gone / 30) * (1 + 10 * dusk), hearth, 5, 1, "look", null));
         // alone in the dark is worse than hungry
@@ -192,13 +237,26 @@ public class AiTaskLive : AiTaskBase
     // ---- what hands do
     void Pick(BlockPos p)
     {
-        var g = Around.Now(p); if (g.Work <= 0) return; var ba = world.BlockAccessor;
+        var g = Around.Now(p, Held, out var with); if (g.Work <= 0) return; var ba = world.BlockAccessor; var tool = with == null ? null : Pack.FirstOrDefault(s => s.Itemstack.Collectible == with);
+        if (g.Tree) { foreach (var q in ((ItemAxe)with!).FindTree(world, p, out _, out _)) { bool log = ba.GetBlock(q) is BlockLog; ba.BreakBlock(q, null); if (log && tool is { Empty: false }) with.DamageItem(world, entity, tool); } return; }
+        tool?.Itemstack.Collectible.DamageItem(world, entity, tool);
         if (g.Fruits) ba.GetBlock(p).GetBEBehavior<BEBehaviorFruitingBush>(p)?.ConsumeOnePortion(entity); else { ba.BreakBlock(p, null); if (g.Straw > 0 && world.GetItem(new AssetLocation("game:drygrass")) is { } stalk) world.SpawnItemEntity(new ItemStack(stalk, g.Straw), p.ToVec3d().Add(.5, .3, .5)); }
-        foreach (var e in world.GetEntitiesAround(p.ToVec3d().Add(.5, .5, .5), 1.6f, 2, e => e is EntityItem)) PickUp(e);
+        Sweep(p.ToVec3d().Add(.5, .5, .5));
     }
+    /// <summary>Strikes a stone into a tool and ties it to a stick. Unsure hands break the stone about half the time; doing it, or watching, makes them surer.</summary>
+    void Strike(Making m)
+    {
+        var stone = Pack.FirstOrDefault(s => s.Itemstack.Collectible == m.Stone); var stick = Pack.FirstOrDefault(s => s.Itemstack.Collectible.Code.Path == "stick"); if (stone == null || stick == null) return;
+        bool good = world.Rand.NextDouble() > .5 * Math.Exp(-body.Practice("knapping") / 3); stone.TakeOut(1); stone.MarkDirty(); body.Practise("knapping");
+        foreach (var e in world.GetEntitiesAround(entity.Pos.XYZ, 6, 3, e => e != entity)) e.GetBehavior<EntityBehaviorBody>()?.Practise("knapping", .3f);
+        if (!good) return; stick.TakeOut(1); stick.MarkDirty(); var made = new ItemStack(m.Tool); if (!entity.TryGiveItemStack(made) || made.StackSize > 0) world.SpawnItemEntity(made, entity.Pos.XYZ);
+    }
+    /// <summary>Gathers up what lies within arm's reach, not one stick at a time.</summary>
+    void Sweep(Vec3d at) { foreach (var e in world.GetEntitiesAround(at, 2.2f, 1.6f, e => e is EntityItem)) PickUp(e); }
     void PickUp(Entity e)
     {
-        if (e is not EntityItem { Alive: true, Itemstack: { } s } it) return; if (FoodIn(s) <= 0 && FuelIn(s) <= 0 && !Craft.Straw(s.Collectible.Code.Path)) return;
+        if (e is not EntityItem { Alive: true, Itemstack: { } s } it) return; if (FoodIn(s) <= 0 && FuelIn(s) <= 0 && !Craft.Straw(s.Collectible.Code.Path) && s.Collectible.Tool == null && !Wanted(s.Collectible)) return;
+        if (!Room(s, out var drop)) return; if (drop != null) { world.SpawnItemEntity(drop.TakeOutWhole(), entity.Pos.XYZ.Add(0, .3, 0)); drop.MarkDirty(); }
         entity.TryGiveItemStack(s); if (s.StackSize <= 0) it.Die(EnumDespawnReason.PickedUp); else it.WatchedAttributes.MarkAllDirty();
     }
     /// <summary>The best armful for this fire. A pit holds one kind of fuel, so another kind only goes on if it beats what lies there.</summary>
@@ -246,8 +304,11 @@ public class AiTaskLive : AiTaskBase
         if (!there) { if (failed || clock > 45) { End(failed ? why : "took too long"); Give(); return false; } if (Close()) Arrive(); else if (again) { again = false; Go(); } return true; }
         if (act.Name == "sleeping" && !body.Asleep) return false;
         if (act.Until?.Invoke() == true) { End("over"); return false; } if (act.Reach < 50 && act.Name != "digging out" && here_.DistanceTo(entity.Pos.XYZ) > 6) baffled = 0; if (clock < act.Seconds) return true;
-        act.Done?.Invoke(); End("done"); return false;
+        act.Done?.Invoke(); End("done"); if (act.Reach < 50 && baffled > 0 && act.Name != "digging out") baffled--; return false;
     }
-    void Give() { if (act == null) return; hopeless[act.At.AsBlockPos] = world.ElapsedMilliseconds + (act.Take != null ? 240000 : 20000); if (hopeless.Count > 200) foreach (var k in hopeless.Where(h => h.Value < world.ElapsedMilliseconds).Select(h => h.Key).ToList()) hopeless.Remove(k); }
+    // one place nobody can get to says something about the ground right around it
+    static BlockPos Ground(BlockPos p) => new(p.X >> 2, p.Y >> 2, p.Z >> 2, p.dimension + 100);
+    bool Hopeless(BlockPos p) => hopeless.TryGetValue(p, out long t) && t > world.ElapsedMilliseconds || hopeless.TryGetValue(Ground(p), out t) && t > world.ElapsedMilliseconds;
+    void Give() { if (act == null) return; if (why == "no way there" && act.Take != null) hopeless[Ground(act.At.AsBlockPos)] = world.ElapsedMilliseconds + 90000; hopeless[act.At.AsBlockPos] = world.ElapsedMilliseconds + (act.Take != null ? 240000 : 20000); if (hopeless.Count > 200) foreach (var k in hopeless.Where(h => h.Value < world.ElapsedMilliseconds).Select(h => h.Key).ToList()) hopeless.Remove(k); }
     public override void FinishExecute(bool cancelled) { if (cancelled && act != null) End("broken off"); base.FinishExecute(cancelled); stage++; body.Asleep = body.Resting = false; pathTraverser.Stop(); Play(""); playing = null; }
 }

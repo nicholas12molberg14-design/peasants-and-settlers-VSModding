@@ -27,9 +27,23 @@ public class EntityBehaviorBody(Entity entity) : EntityBehavior(entity)
     public bool Asleep, Resting; public float Felt; public string LastHurt = "";
     public override string PropertyName() => Code;
 
+    /// <summary>Who this is, for as long as anyone remembers them. The game's own entity id is lost when a body dies, gets up or is put away with its village; this isn't.</summary>
+    public string Person { get { var p = T.GetString("person"); if (p == null) { T.SetString("person", p = Guid.NewGuid().ToString("N")); entity.WatchedAttributes.MarkPathDirty(HearthfolkSystem.Id); } return p; } }
+    double lay = -1;
+    /// <summary>Tells any other mod that cares who slept where. Nothing here depends on somebody listening.</summary>
+    void Slept(double now)
+    {
+        if (Asleep) { if (lay < 0) lay = now; return; } if (lay < 0) return; var t = new TreeAttribute(); var p = entity.Pos.AsBlockPos;
+        t.SetString("person", Person); t.SetInt("x", p.X); t.SetInt("y", p.Y); t.SetInt("z", p.Z); t.SetDouble("hours", now - lay); lay = -1; if (t.GetDouble("hours") > .2) entity.World.Api.Event.PushEvent(HearthfolkSystem.Id + ":slept", t);
+    }
+
     /// <summary>1 = eaten and fine, -1 = seen it hurt somebody, 0 = no idea.</summary>
     public int Knows(string food) => T.GetTreeAttribute("food")?.GetInt(food) ?? 0;
     public void Learn(string food, bool bad) { var t = T.GetOrAddTreeAttribute("food"); if (bad || t.GetInt(food) == 0) t.SetInt(food, bad ? -1 : 1); }
+
+    /// <summary>How often they have done a thing, or a third as much for having watched it done. Hands get surer with it.</summary>
+    public float Practice(string craft) => T.GetTreeAttribute("practice")?.GetFloat(craft) ?? 0;
+    public void Practise(string craft, float by = 1) { var t = T.GetOrAddTreeAttribute("practice"); t.SetFloat(craft, t.GetFloat(craft) + by); }
 
     /// <summary>How warm a spot would feel to somebody in rags: the air, the wind and rain that reach it, the fires, and anyone lying close.</summary>
     public float FeltAt(Vec3d at)
@@ -45,7 +59,7 @@ public class EntityBehaviorBody(Entity entity) : EntityBehavior(entity)
     {
         if (entity.World.Side != EnumAppSide.Server || !entity.Alive || (acc += dt) < 1) return; acc = 0;
         double now = entity.World.Calendar.TotalHours; if (last < 0) last = now; float h = (float)Math.Min(2, now - last); last = now; if (h <= 0) return;
-        Felt = FeltAt(entity.Pos.XYZ); bool moving = (entity as EntityAgent)?.Controls.TriesToMove == true; float easy = 9 - (moving ? 5 : 0);
+        _ = Person; Slept(now); Felt = FeltAt(entity.Pos.XYZ); bool moving = (entity as EntityAgent)?.Controls.TriesToMove == true; float easy = 9 - (moving ? 5 : 0);
         Warmth += h * GameMath.Clamp((Felt - easy) / 55, -.5f, .45f);
         var n = Now(entity.Pos.XYZ); var l = Lately; float a = Math.Min(1, h / 18); if (!T.HasAttribute("wet")) a = 1; T.SetFloat("windx", l.WindX + (n.WindX - l.WindX) * a); T.SetFloat("windz", l.WindZ + (n.WindZ - l.WindZ) * a); T.SetFloat("wet", l.Wet + (n.Wet - l.Wet) * a);
         if (Resting) Night += (Felt - Night) * Math.Min(1, h / 5);
