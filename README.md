@@ -1,1 +1,37 @@
-# peasants-and-settlers-VSModding
+# Peasants and settlers (working name)
+
+A Vintage Story mod, for 1.22.7. People who keep themselves alive and build what they need, with or without a player nearby.
+
+The code calls itself `hearthfolk` until the name is settled. `tools/rename.sh <id> <Name>` changes it everywhere at once. Do that before anyone keeps a world, because saved people are stored under the id.
+
+## What works so far
+
+Seven people with nothing. They forage, learn which mushrooms hurt, fetch wood, light a fire, sit by it, sleep, share food and can die.
+
+Nobody follows a schedule. Whenever someone is free they compare everything in reach by what it would do for them against the time it takes, and do the best of it. What a block is good for is read from its own drops, food value and burning properties, so blocks from other mods count too.
+
+| File | What it holds |
+| --- | --- |
+| `src/EntityBehaviorBody.cs` | Warmth, tiredness, and what a person has learned about food |
+| `src/Surroundings.cs` | What lies around, shared by everyone so a crowd costs little |
+| `src/AiTaskLive.cs` | Weighing what to do next, and doing it |
+| `assets/hearthfolk/entities/peasant.json` | The person. It points to the game's own villager shapes and clothes and copies none of them |
+
+## Try it
+
+You need the .NET 10 SDK. Set `VINTAGE_STORY` to your game folder, the one with `VintagestoryAPI.dll`.
+
+```
+sh tools/pack.sh
+```
+
+Put the zip from `build/` in your `Mods` folder. In a world, with creative rights:
+
+- `/folk arrive 7` makes seven people turn up around you
+- `/folk list` says how each of them is doing
+
+## Test it
+
+`VINTAGE_STORY=<server folder> sh tests/ingame/run.sh [seed] [port]` starts a real server, puts seven people in a wild spot and writes down what happens every minute. `FOLK_MINUTES`, `FOLK_HOUR` and `FOLK_DAY` set how long and when. Two real minutes are one game hour.
+
+Never commit game files or DLLs here.

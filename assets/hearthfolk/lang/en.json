@@ -1,0 +1,18 @@
+{
+ "game:item-creature-hearthfolk:peasant-male": "Peasant",
+ "hearthfolk:item-creature-peasant-male": "Peasant",
+ "hearthfolk:item-creature-peasant-female": "Peasant",
+ "hearthfolk:shivering": "Shivering",
+ "hearthfolk:doing-eating": "Eating",
+ "hearthfolk:doing-feeding-the-fire": "Feeding the fire",
+ "hearthfolk:doing-lighting-a-fire": "Lighting a fire",
+ "hearthfolk:doing-warming-up": "Warming up",
+ "hearthfolk:doing-sleeping": "Sleeping",
+ "hearthfolk:doing-building-a-fire": "Building a fire",
+ "hearthfolk:doing-gathering-food": "Gathering food",
+ "hearthfolk:doing-gathering-wood": "Gathering wood",
+ "hearthfolk:doing-picking-up": "Picking something up",
+ "hearthfolk:doing-asking-for-food": "Asking for food",
+ "hearthfolk:doing-looking-around": "Looking around",
+ "hearthfolk:doing-finding-the-others": "Finding the others"
+}

@@ -1,0 +1,44 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Hearthfolk;
+using Vintagestory.API.Common;
+using Vintagestory.API.Common.Entities;
+using Vintagestory.API.MathTools;
+using Vintagestory.API.Server;
+using Vintagestory.GameContent;
+
+/// <summary>Puts a group on open ground on a real server and writes down what happens. FOLK_MINUTES, FOLK_HOUR and FOLK_DAY (day of the year) set the run.</summary>
+public class Watch : ModSystem
+{
+    ICoreServerAPI api = null!; List<Entity> all = []; long start; readonly Dictionary<string, float> spent = []; Vec3d at = null!; bool stopping;
+    static float Env(string n, float d) => float.TryParse(Environment.GetEnvironmentVariable(n), out var v) ? v : d;
+    public override bool ShouldLoad(EnumAppSide s) => s == EnumAppSide.Server;
+    void Say(string s) => api.Logger.Notification("[folk] " + s);
+    public override void StartServerSide(ICoreServerAPI a)
+    {
+        api = a; api.Event.ServerRunPhase(EnumServerRunPhase.RunGame, () =>
+        {
+            var sp = api.World.DefaultSpawnPosition.AsBlockPos; int cx = sp.X / 32, cz = sp.Z / 32;
+            api.WorldManager.LoadChunkColumnPriority(cx - 3, cz - 3, cx + 3, cz + 3, new ChunkLoadOptions { KeepLoaded = true, OnLoaded = () => api.Event.RegisterCallback(_ => Begin(sp), 3000) });
+        });
+    }
+    void Begin(BlockPos sp)
+    {
+        var c = api.World.Calendar; float day = Env("FOLK_DAY", -1); if (day >= 0) c.Add((float)((day - c.DayOfYear + c.DaysPerYear) % c.DaysPerYear) * c.HoursPerDay); c.Add((float)((Env("FOLK_HOUR", 14) - c.HourOfDay + 24) % 24));
+        at = sp.ToVec3d(); all = api.ModLoader.GetModSystem<HearthfolkSystem>().Arrive(at, 7, 0); foreach (var e in all) e.AlwaysActive = true; start = api.World.ElapsedMilliseconds;
+        var clim = api.World.BlockAccessor.GetClimateAt(sp, EnumGetClimateMode.NowValues); Say($"{all.Count} people, {c.PrettyDate()}, {clim.Temperature:0.0} degrees, day of year {c.DayOfYear} of {c.DaysPerYear}");
+        var S = api.ModLoader.GetModSystem<HearthfolkSystem>().Around; var g = S.Things(at, 40, 0).Select(p => (api.World.BlockAccessor.GetBlock(p).Code.Path, S.Now(p))).GroupBy(x => x.Path).OrderByDescending(x => x.Count()).Take(14); Say("in reach: " + string.Join(", ", g.Select(x => $"{x.Count()} {x.Key} ({x.Max(y => y.Item2.Satiety):0} food, {x.Max(y => y.Item2.BurnSeconds):0}s)")));
+        api.Event.RegisterGameTickListener(dt => { foreach (var e in all) if (e.Alive) { if (e.State != EnumEntityState.Active) e.State = EnumEntityState.Active; var k = e.GetBehavior<EntityBehaviorBody>().Doing; spent[k] = spent.GetValueOrDefault(k) + dt; } }, 500);
+        // the game only moves bodies that some player is near enough to see, and here there is no player
+        api.Event.RegisterGameTickListener(dt => { foreach (var e in all) if (e.Alive) foreach (var b in e.SidedProperties.Behaviors) if (b is IPhysicsTickable ph) { for (float left = Math.Min(dt, .3f); left > .005f; left -= 1 / 30f) ph.OnPhysicsTick(Math.Min(left, 1 / 30f)); ph.AfterPhysicsTick(1 / 30f); } }, 20);
+        api.Event.RegisterGameTickListener(_ => Tell(), 60000); Tell();
+    }
+    void Tell()
+    {
+        var c = api.World.Calendar; var w = api.World; var S = api.ModLoader.GetModSystem<HearthfolkSystem>().Around; var t = w.BlockAccessor.GetClimateAt(at.AsBlockPos, EnumGetClimateMode.NowValues).Temperature; double min = (w.ElapsedMilliseconds - start) / 60000.0;
+        Say($"--- {min:0} min, {c.HourOfDay:0.0}h, {t:0.0} degrees, alive {all.Count(e => e.Alive)}, fires {string.Join(" ", S.Fires(at, 80, 0).Select(f => $"({f.Pos.X - (int)at.X},{f.Pos.Z - (int)at.Z}) {(f.IsBurning ? "lit" : "out")} {(f.fuelBurnTime + (f.fuelStack?.StackSize ?? 0) * 8) * 3.5:0}s"))}");
+        foreach (var e in all) Say($"  {HearthfolkSystem.Tell(e)}, felt {e.GetBehavior<EntityBehaviorBody>()?.Felt:0} at ({e.Pos.X - at.X:0},{e.Pos.Y - at.Y:0},{e.Pos.Z - at.Z:0})");
+        if (!stopping && (min >= Env("FOLK_MINUTES", 5) || all.All(e => !e.Alive))) { stopping = true; float sum = spent.Values.Sum(); Say("time spent: " + string.Join(", ", spent.OrderByDescending(s => s.Value).Select(s => $"{s.Key} {100 * s.Value / sum:0}%"))); api.Server.ShutDown(); }
+    }
+}

@@ -1,0 +1,9 @@
+{
+  "type": "code",
+  "modid": "hearthfolk",
+  "name": "Hearthfolk",
+  "version": "0.1.0",
+  "description": "People who keep themselves alive, with or without you. (Working name.)",
+  "side": "Universal",
+  "dependencies": { "game": "1.22.7", "survival": "" }
+}
