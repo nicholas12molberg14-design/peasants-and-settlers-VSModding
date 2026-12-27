@@ -153,7 +153,7 @@ public class Smithy : Work
         foreach (var p in low) { ba.SetBlock(heap.Id, p); if (ba.GetBlockEntity(p) is not BlockEntityGroundStorage g) return false; g.ForceStorageProps(wood.Collectible.GetBehavior<CollectibleBehaviorGroundStorable>()?.StorageProps); g.Inventory[0].Itemstack = new ItemStack(wood.Collectible, Pile); g.MarkDirty(true); }
         ba.SetBlock(pit.Id, Pit); ba.SetBlock((Yard.Find("packeddirt") ?? Yard.Find("soil-low-none"))!.Id, Pit.UpCopy()); if (ba.GetBlockEntity(Pit) is BlockEntityCharcoalPit burn) { burn.Init(null); burn.IgniteNow(); } Stale(); return true;
     }
-    public void Drawn() { foreach (var p in Pile_().ToList()) { foreach (var d in Yard.Ba.GetBlock(p).GetDrops(Yard.World, p, null) ?? []) Add(d); Yard.Ba.SetBlock(0, p); } Stale(); }
+    public void Drawn() { foreach (var p in Pile_().ToList()) { var b = Yard.Ba.GetBlock(p); while (b is { Id: > 0 }) { foreach (var d in b.GetDrops(Yard.World, p, null) ?? []) Add(d); b = (b as BlockLayeredSlowDig)?.GetPrevLayer(Yard.World); } Yard.Ba.SetBlock(0, p); } Stale(); }
     public bool Melted()
     {
         See(); if (Hearth is not { } fire) return false; if (Ready != null) { if (fire.IsBurning || Take(s => Is(s, "charcoal"), 3) is not { } more) return false; if (fire.inputSlot.Empty) { fire.inputSlot.Itemstack = fire.outputSlot.Itemstack; fire.outputSlot.Itemstack = null; } Lit(fire, more); return true; }

@@ -57,6 +57,13 @@ public class Footing(ICoreAPI api)
     /// <summary>The same for somebody who may be on the edge of a block, over the one beside it.</summary>
     BlockPos? Foot(BlockPos p) => Spot(p) ?? BlockFacing.HORIZONTALS.Select(f => Spot(p.AddCopy(f))).FirstOrDefault(q => q != null);
 
+    /// <summary>Under something too low to straighten up beneath, such as an eave that went up over them: the nearest spot beside it with room to stand. Nobody ducks through a wall, so the way there has to be open at the feet or be the bank itself.</summary>
+    public BlockPos? Duck(Vec3d at, int dim)
+    {
+        var under = new List<BlockPos>(); foreach (double x in new[] { 0, -.3, .3 }) foreach (double z in new[] { 0, -.3, .3 }) { var p = new BlockPos((int)Math.Floor(at.X + x), (int)Math.Floor(at.Y + .05), (int)Math.Floor(at.Z + z), dim); if (!under.Contains(p) && Open(p)) under.Add(p); }
+        if (under.Any(p => Stand(p))) return null; return under.SelectMany(p => BlockFacing.HORIZONTALS.Select(f => Spot(p.AddCopy(f)))).Where(q => q != null).OrderBy(q => q!.ToVec3d().Add(.5, 0, .5).SquareDistanceTo(at)).FirstOrDefault();
+    }
+
     /// <summary>Some spot one step away.</summary>
     public BlockPos? Beside(BlockPos me, Random by) => Foot(me) is { } at ? Steps(at).Where(n => n.Y >= at.Y - 1).OrderBy(_ => by.Next()).FirstOrDefault() : null;
 
