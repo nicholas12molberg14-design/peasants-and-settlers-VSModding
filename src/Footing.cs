@@ -105,12 +105,12 @@ public class Footing(ICoreAPI api)
         none.RemoveAll(n => n.until <= api.World.ElapsedMilliseconds); if (none.Any(n => n.at.Contains(at))) return null; var dead = new HashSet<BlockPos>(); bool Room_(BlockPos c) { if (dead.Contains(c)) return false; if (Pocket(c) is not { } q) return true; dead.UnionWith(q); return false; }
         var kind = new Dictionary<BlockPos, int>(); int Kind(BlockPos p) { if (!kind.TryGetValue(p, out int k)) kind[p.Copy()] = k = Open(p) ? 0 : soft(p) ? 1 : Rock(p) ? 3 : 2; return k; }
         var best = cells.ToDictionary(c => c, _ => 0f); var from = new Dictionary<BlockPos, (BlockPos c, List<Piece> work)>(); var open = new PriorityQueue<BlockPos, float>(); foreach (var c in cells) open.Enqueue(c, 0); BlockPos? goal = null; var done = new HashSet<BlockPos>();
-        while (goal == null && open.Count > 0 && done.Count < 20000)
+        while (goal == null && open.Count > 0 && done.Count < 30000)
         {
             var c = open.Dequeue(); if (!done.Add(c)) continue; if (!cells.Contains(c) && Room(c) && Room_(c)) { goal = c; break; }
             foreach (var f in BlockFacing.HORIZONTALS) for (int y = c.Y + 1; y >= c.Y - Leap; y--)
             {
-                var n = c.AddCopy(f); n.Y = y; var work = new List<Piece>(); int k = 0, top = Math.Max(y, c.Y) + 1; bool shut = false; if (Math.Abs(n.X - at.X) > 14 || Math.Abs(n.Z - at.Z) > 14) break;
+                var n = c.AddCopy(f); n.Y = y; var work = new List<Piece>(); int k = 0, top = Math.Max(y, c.Y) + 1; bool shut = false; if (Math.Abs(n.X - at.X) > 36 || Math.Abs(n.Z - at.Z) > 36) break; // a ravine can be long
                 if (y > c.Y) { k = Kind(c.UpCopy(2)); if (k == 2) continue; if (k is 1 or 3) work.Add(new(c.UpCopy(2), true)); }
                 for (int h = top; h >= y && !shut; h--) { var q = n.UpCopy(h - y); k = Kind(q); if (k == 2) shut = true; if (k is 1 or 3) work.Add(new(q, true)); }
                 if (shut) { if (y <= c.Y) break; continue; }

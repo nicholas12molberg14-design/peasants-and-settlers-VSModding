@@ -58,20 +58,20 @@ public class Fields(ICoreServerAPI api)
     public static float Later(float days) => (float)Math.Exp(-days / 45);
     readonly Dictionary<(Block, int, int, int), (float v, double until)> weather = [];
     /// <summary>All the meals this plant would give from now on, in food as good as in the hand. Nothing, if the cold or the heat would get it first.</summary>
-    public float Yields(Plant p, BlockPos at, float moist, float left)
+    public float Yields(Plant p, BlockPos at, float moist, float left, float sown = 0)
     {
         // it eats the ground as it grows, so poor ground slows it down further
-        float days = p.Days / Math.Max(.05f, p.Tilled ? Rate(moist, left - p.Takes / 2) : 1), good = Survives(p, at, days); if (good <= 0) return 0;
+        float days = p.Days / Math.Max(.05f, p.Tilled ? Rate(moist, left - p.Takes / 2) : 1), good = Survives(p, at, days, sown); if (good <= 0) return 0;
         return good * p.Food * Later(days) / (p.Again > 0 ? 1 - Later(p.Again) : 1);
     }
     /// <summary>The game kills a crop that has spent two days, all told, in more cold or heat than it can take, and gives less of one that has felt any. This looks ahead by the same rule.</summary>
-    float Survives(Plant p, BlockPos at, float days)
+    float Survives(Plant p, BlockPos at, float days, float sown)
     {
-        var k = (p.Sets, at.X >> 5, at.Z >> 5, (int)days / 4); if (weather.TryGetValue(k, out var w) && w.until > Cal.TotalDays) return w.v; float v = 1, cold = 0, heat = 0; const int Looks = 6;
+        var k = (p.Sets, at.X >> 5, at.Z >> 5, (int)days / 4 + 1000 * (int)sown); if (weather.TryGetValue(k, out var w) && w.until > Cal.TotalDays) return w.v; float v = 1, cold = 0, heat = 0; const int Looks = 6;
         // a bush sleeps through the winter; a crop has to be out of the ground before it
         if (p.Again <= 0) for (int i = 0; i < Looks && v > 0; i++)
         {
-            float c = 0, h = 0; for (int t = 0; t < 8; t++) if (Ba.GetClimateAt(at, EnumGetClimateMode.ForSuppliedDate_TemperatureOnly, Math.Floor(Cal.TotalDays + days * (i + .5) / Looks) + t / 8.0) is { } now) { if (now.Temperature < p.Cold) c += 3; if (now.Temperature > p.Heat) h += 3; }
+            float c = 0, h = 0; for (int t = 0; t < 8; t++) if (Ba.GetClimateAt(at, EnumGetClimateMode.ForSuppliedDate_TemperatureOnly, Math.Floor(Cal.TotalDays + sown + days * (i + .5) / Looks) + t / 8.0) is { } now) { if (now.Temperature < p.Cold) c += 3; if (now.Temperature > p.Heat) h += 3; }
             float span = days / Looks; cold = Math.Max(0, cold + span * (c - (24 - c) / 10)); heat = Math.Max(0, heat + span * (h - (24 - h) / 10)); if (c + h > 0) v = Math.Min(v, .75f); if (cold > 48 || heat > 48) v = 0;
         }
         weather[k] = (v, Cal.TotalDays + 1); return v;
@@ -92,11 +92,13 @@ public class Fields(ICoreServerAPI api)
         float rain = Ba.GetClimateAt(hearth, EnumGetClimateMode.WorldGenValues)?.Rainfall ?? .4f;
         for (int x = -Far; x <= Far; x++) for (int z = -Far; z <= Far; z++)
         {
-            double off = Math.Sqrt(x * x + z * z); if (off < Clear || off > Far) continue; int y = tops[(x, z)]; if (Math.Abs(y - hearth.Y) > 7) continue; p.Set(hearth.X + x, y, hearth.Z + z); if (!Fit(p, out bool tilled, out var left)) continue;
+            double off = Math.Sqrt(x * x + z * z); if (off < Clear || off > Far) continue; int y = tops[(x, z)]; int rise = Math.Abs(y - hearth.Y); if (rise > 16) continue; off += 1.5 * Math.Max(0, rise - 2); /* a climb is a walk too */ p.Set(hearth.X + x, y, hearth.Z + z); if (!Fit(p, out bool tilled, out var left)) continue;
             int near = 9; for (int a = -3; a <= 3; a++) for (int b = -3; b <= 3; b++) if (wet.Contains((x + a, y, z + b))) near = Math.Min(near, Math.Max(Math.Abs(a), Math.Abs(b)));
             float moist = Math.Max(near < 4 ? 1 - near / 4f : 0, Math.Min(.7f, rain)), rate = Rate(moist, left.Max()); int beside = 0; foreach (var f in BlockFacing.HORIZONTALS) if (ours.Contains(p.AddCopy(f).Up()) || Ba.GetBlock(p.AddCopy(f)) is BlockFarmland) beside++;
             found.Add((new(p.UpCopy(), tilled, moist, left), rate * (1 + .15f * beside) * (tilled ? 1.3f : 1) / (1 + (float)off / 30)));
         }
+        // and every bed that was dug before and stands empty, wherever they dug it
+        foreach (var up in ours) if (up.dimension == hearth.dimension && up.DistanceTo(hearth) is var way && way < 90 && !found.Any(f => f.p.Pos.Equals(up)) && Fit(up.DownCopy(), out bool dug, out var rest) && dug) { float moist = (Ba.GetBlockEntity(up.DownCopy()) as BlockEntityFarmland)?.MoistureLevel ?? .5f; found.Add((new(up.Copy(), true, Math.Max(.4f, moist), rest), Rate(Math.Max(.4f, moist), rest.Max()) * 1.6f / (1 + way / 30))); }
         var plots = found.OrderByDescending(f => f.s).Take(16).Select(f => f.p).ToList(); land[hearth.Copy()] = (now + 40000, plots); return plots;
     }
     /// <summary>Whether this block of ground could take a plant: soil, sky above, nothing growing there that somebody would miss.</summary>
