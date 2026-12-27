@@ -24,7 +24,7 @@ public partial class AiTaskLive
     void Toil(ref Act? best, Place place, Vec3d here, float dark)
     {
         // nobody lays stone on an empty belly
-        var have = new int[Goods.Kinds]; for (int k = 0; k < have.Length; k++) have[k] = Has(k); bool splits = Held.Any(t => t.Tool == EnumTool.Axe); int spare = splits ? have[Goods.Log] : 0; float fed = entity.GetBehavior<EntityBehaviorHunger>() is { } h ? h.Saturation / h.MaxSaturation : 1, heart = GameMath.Clamp(.1f + fed * 2.2f, .1f, 1); have[Goods.Stick] += Poles * spare;
+        var have = new int[Goods.Kinds]; for (int k = 0; k < have.Length; k++) have[k] = Has(k); bool splits = Held.Any(t => t.Tool == EnumTool.Axe); int spare = splits ? have[Goods.Log] : 0; float fed = entity.GetBehavior<EntityBehaviorHunger>() is { } h ? h.Saturation / h.MaxSaturation : 1, heart = Heart; have[Goods.Stick] += Poles * spare;
         foreach (var w in place.Works.ToList())
         {
             if (w.Finished) continue; Cell? can = null; double cd = 1e9; float all = 26 * heart * (1 - (w.Use switch { "baskets" => .3f, "hut" => .9f, _ => .95f }) * place.Short) * (w is Baskets ? 9 : 1 /* a basket is a dozen poles' worth of work in one piece */) * w.Worth * (w.Ever ? .5f : 1);
@@ -77,7 +77,7 @@ public partial class AiTaskLive
         foreach (var (pos, crop) in Fields.Growing)
         {
             if (crop is not BlockCrop || Fields.Ripe(crop) || pos.DistanceTo(place.Centre) > 45 || ba.GetBlockEntity(pos.DownCopy()) is not BlockEntityFarmland f || f.MoistureLevel > Dry) continue;
-            float v = Fields.Feeds(crop) * Fields.Share(crop, 2) * Math.Max(Future, .5f * foodWorth) * (1 - f.MoistureLevel); thirsty++; all += v; if (left < Pour || !Around.Free(f.Pos, entity.EntityId) || Hopeless(f.Pos)) continue;
+            float v = Heart * Fields.Feeds(crop) * Fields.Share(crop, 2) * Math.Max(Future, .5f * foodWorth) * (1 - f.MoistureLevel); thirsty++; all += v; if (left < Pour || !Around.Free(f.Pos, entity.EntityId) || Hopeless(f.Pos)) continue;
             v *= 6 * seen / (Walk(pos.ToVec3d()) + Pour + 1); if (v > bv) { bv = v; to = f; }
         }
         if (thirsty == 0) return; if (to != null) { Offer(ref best, new("watering", bv, to.Pos.ToVec3d().Add(.5, 1, .5), 2.4f, Pour, "gather", () => { to.WaterFarmland(Pour); can.SetRemainingWateringSeconds(slot.Itemstack, left - Pour); slot.MarkDirty(); world.PlaySoundAt(new AssetLocation("game:sounds/effect/watering"), entity, null, true, 12); }, to.Pos)); return; }
@@ -85,6 +85,8 @@ public partial class AiTaskLive
         float full = Math.Min(thirsty, can.CapacitySeconds / Pour); if (well != null) Offer(ref best, new("fetching water", all / thirsty * full * 6 * seen / (2 * Walk(well.ToVec3d()) * Round(well.ToVec3d()) + full * (Pour + 2)), well.ToVec3d().Add(.5, 0, .5), 3.2f, 2, "gather", () => { can.SetRemainingWateringSeconds(slot.Itemstack, can.CapacitySeconds); slot.MarkDirty(); world.PlaySoundAt(new AssetLocation("game:sounds/block/water"), entity, null, true, 16); }) { Search = 9000 });
     }
 
+    /// <summary>How much of themselves they can give to what will only feed them later. Whoever is starving looks for food.</summary>
+    float Heart => entity.GetBehavior<EntityBehaviorHunger>() is { } h ? GameMath.Clamp(.02f + (h.Saturation / h.MaxSaturation + Math.Min(1, Food / 600)) * 2.2f, .02f, 1) : 1;
     /// <summary>Putting food by, and going to it when there is nothing in hand.</summary>
     void Store(ref Act? best, Place place, float full, float food, float raw)
     {
@@ -96,6 +98,8 @@ public partial class AiTaskLive
         if (full < .7f && food < 200 && place.Stock > 100) foreach (var h in place.Stores.OrderBy(h => h.Step.DistanceTo(entity.Pos.AsBlockPos)))
         {
             if (Hopeless(h.Step) || !h.Boxes.Any(b => world.BlockAccessor.GetBlockEntity(b) is BlockEntityContainer c && c.Inventory.Any(Edible))) continue; var at = h.Step.ToVec3d().Add(.5, 0, .5);
+            // from a long way off they make for the village first, and look for the door when they can see it
+            if (entity.Pos.DistanceTo(at) > 40) { Offer(ref best, new("heading for the store", (1 - full) * (1 - full) * 55 / (1 + Walk(at) / 60), place.Centre.ToVec3d().Add(.5, 0, .5), 9, .5f, "look", null) { Search = 14000 }); break; }
             Offer(ref best, new("fetching food from the store", (1 - full) * (1 - full) * 55 / (1 + Walk(at) / 20), at, 1.2f, 3, "gather", () => FetchFood(h))); break;
         }
     }
