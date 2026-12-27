@@ -4,6 +4,7 @@ using System.Linq;
 using Hearthfolk;
 using Vintagestory.API.Common;
 using Vintagestory.API.Common.Entities;
+using Vintagestory.API.Datastructures;
 using Vintagestory.API.MathTools;
 using Vintagestory.API.Server;
 using Vintagestory.GameContent;
@@ -237,7 +238,7 @@ public class Watch : ModSystem
         foreach (var p in P.All) { var l = F.Land(p.Centre); Say($"  land: {l.Count} plots, {l.Count(q => q.Tilled)} dug, best moist {l.Select(q => q.Moist).DefaultIfEmpty().Max():0.0} left {string.Join("/", l.Take(1).SelectMany(q => q.Left).Select(n => $"{n:0}"))}"); } Say("  seed: in packs " + Seeds(all.Where(e => e.Alive).SelectMany(e => e.GetBehavior<EntityBehaviorVillagerInv>()?.Inventory.Select(s => s.Itemstack) ?? [])) + "; lying " + Seeds(w.LoadedEntities.Values.OfType<EntityItem>().Select(e => e.Itemstack)) + "; stored " + Seeds(P.All.SelectMany(p => p.Works).SelectMany(k => k.Boxes).SelectMany(b => (w.BlockAccessor.GetBlockEntity(b) as IBlockEntityContainer)?.Inventory?.Select(s => s.Itemstack) ?? [])));
         foreach (var p in P.All) Say("  larder: " + string.Join(", ", P.Boxes(p).SelectMany(b => b.Inventory).Where(q => !q.Empty && Surroundings.Eaten(q.Itemstack.Collectible) > 0).GroupBy(q => q.Itemstack.Collectible.Code.Path).Select(g => $"{g.Sum(q => q.StackSize)} {g.Key} {g.Sum(q => q.StackSize * Surroundings.Eaten(q.Itemstack.Collectible)):0}, {g.Min(q => Surroundings.Left(w, q)) / 24:0.0} days left")));
         // FOLK_LEAP=<days> lets that many days go by every night at one, so that a season fits in a few days of watching. Nobody works or gathers in them. In winter, when there is next to nothing to gather, everybody eats; before that the village stands still for as long as they last
-        if (Env("FOLK_LEAP", 0) is > 0 and var leap && c.HourOfDay is > 1 and < 5 && c.TotalDays > leapt + .9) { int heads = Math.Max(1, P.All.Sum(p => p.People.Count)); if (leapt > 0) lately = GameMath.Clamp(used / heads, 700, 3000); used = 0; for (int i = 0; i < leap; i++) { c.Add(c.HoursPerDay); foreach (var p in P.All) if (Winter(p)) Eat(p); } leapt = c.TotalDays; Say($"{leap} days go by: {c.PrettyDate()}, a head goes through {lately:0} a day, eaten {eaten:0} so far, went without {without:0}"); }
+        if (Env("FOLK_LEAP", 0) is > 0 and var leap && c.HourOfDay is > 1 and < 5 && c.TotalDays > leapt + .9) { int heads = Math.Max(1, P.All.Sum(p => p.People.Count)); if (leapt > 0) lately = GameMath.Clamp(used / heads, 700, 3000); used = 0; for (int i = 0; i < leap; i++) { c.Add(c.HoursPerDay); foreach (var p in P.All) if (Winter(p)) Eat(p); else Keep(p); } leapt = c.TotalDays; Say($"{leap} days go by: {c.PrettyDate()}, a head goes through {lately:0} a day, eaten {eaten:0} so far, went without {without:0}"); }
         // FOLK_SKIP=<days> lets the seasons run on without them, once, half way
         if (Env("FOLK_SKIP", 0) is > 0 and var days && !skipped && min > Env("FOLK_MINUTES", 5) / 2) { skipped = true; Say($"skipping {days} days"); c.Add(days * c.HoursPerDay); }
         foreach (var e in w.LoadedEntities.Values.Where(e => e.Alive && e.Code.Path.StartsWith("drifter") && e.Pos.DistanceTo(at) < 120)) Say($"  drifter at ({e.Pos.X - at.X:0},{e.Pos.Z - at.Z:0}) health {e.GetBehavior<EntityBehaviorHealth>()?.Health:0} doing {string.Join(" ", e.GetBehavior<EntityBehaviorTaskAI>()?.TaskManager.ActiveTasksBySlot.Where(t => t != null).Select(t => t.GetType().Name) ?? [])}"); Say($"  thinking: {AiTaskLive.Thoughts} times, {AiTaskLive.Took / Math.Max(1, AiTaskLive.Thoughts):0.00} ms each, {AiTaskLive.Took / Math.Max(1, w.ElapsedMilliseconds - start) * 100:0.0}% of a core"); Say("  way out: " + api.ModLoader.GetModSystem<HearthfolkSystem>().Footing.Tell(at)); Say("  ends: " + string.Join(", ", AiTaskLive.Ends.OrderByDescending(x => x.Value).Select(x => $"{x.Key} {x.Value}")));
@@ -247,6 +248,12 @@ public class Watch : ModSystem
     float lately, used; readonly Dictionary<long, float> was = [];
     void Burn() { foreach (var e in api.World.LoadedEntities.Values.Where(e => e.Alive && e.HasBehavior<EntityBehaviorBody>()).ToList()) if (e.GetBehavior<EntityBehaviorHunger>() is { } h) { if (was.TryGetValue(e.EntityId, out float w) && h.Saturation < w) used += w - h.Saturation; was[e.EntityId] = h.Saturation; } }
     bool Winter(Place p) => api.ModLoader.GetModSystem<HearthfolkSystem>().Fields.Winter(p.Centre).starts <= 0;
+    /// <summary>On a day the village stands still its food does too, for nobody was there to eat what goes off first.</summary>
+    void Keep(Place p)
+    {
+        foreach (var s in api.ModLoader.GetModSystem<HearthfolkSystem>().Places.Boxes(p).SelectMany(b => b.Inventory).Concat(p.People.SelectMany(b => b.entity.GetBehavior<EntityBehaviorVillagerInv>()?.Inventory ?? Enumerable.Empty<ItemSlot>())))
+            if (!s.Empty && s.Itemstack.Attributes["transitionstate"] is ITreeAttribute t && t.HasAttribute("lastUpdatedTotalHours")) t.SetDouble("lastUpdatedTotalHours", t.GetDouble("lastUpdatedTotalHours") + api.World.Calendar.HoursPerDay);
+    }
     /// <summary>One day's meals for a village on a day nobody lives through: out of its stores and packs, what goes off first eaten first.</summary>
     void Eat(Place p)
     {
