@@ -111,12 +111,12 @@ public class Places(ICoreServerAPI api, HearthfolkSystem sys)
         bool On(BlockPos q) { for (int i = 0; i < 9; i++) for (int y = -2; y <= 2; y++) if (walks.Contains(q.AddCopy(i % 3 - 1, y, i / 3 - 1))) return true; return false; }
         return Math.Max(Math.Abs(at.X - p.Centre.X), Math.Abs(at.Z - p.Centre.Z)) < 46 && !On(at) && Yard.Ba.GetBlock(at, BlockLayersAccess.Fluid).Id == 0 && On(me);
     }
-    /// <summary>Puts something up in one go, for somebody who wants to see it. Null if it worked, and otherwise why not.</summary>
-    public string? Raise(BlockPos near, string what)
+    /// <summary>Puts something up in one go, for somebody who wants to see it. Null if it worked, and otherwise why not. With <paramref name="up"/> off it is only marked out, for the people there to build.</summary>
+    public string? Raise(BlockPos near, string what, bool up = true)
     {
         var p = At(near); if (p == null) All.Add(p = new Place(near.Copy()) { Meet = Cal.TotalDays, Came = Cal.TotalDays }); int n = Math.Max(5, p.People.Count);
         if (what == "wall" && !p.Works.Any(w => w is Pit)) return "A wall takes more stone than lies about: raise a pit first."; var spec = what switch { "hut" => Home(p, .5f), "granary" => House(p, "granary", 5, 4, 2, 6), "silo" => House(p, "silo", 3, 3, 3, 3), "hall" => House(p, "hall", 7, 11, 3, 0), "pit" => Dig(p), "smithy" => Works_(p), "wall" => Round(p), _ => null };
-        if (spec == null) return "There is no room for that here."; var made = Make(spec); p.Works.Add(made); for (int i = 0; i < 4000 && !made.Finished; i++) { var ready = made.Ready(40).ToList(); if (ready.Count == 0) break; foreach (var c in ready) made.Do(c, null); made.Again(); } return null;
+        if (spec == null) return "There is no room for that here."; var made = Make(spec); p.Works.Add(made); for (int i = 0; up && i < 4000 && !made.Finished; i++) { var ready = made.Ready(40).ToList(); if (ready.Count == 0) break; foreach (var c in ready) made.Do(c, null); made.Again(); } return null;
     }
     public string Tell(BlockPos near) => At(near) is not { } p ? "Nobody has settled here." : $"{p.People.Count} people. In the stores {p.Stock:0} of {p.Holds:0}. Hunger {100 * p.People.Select(b => b.Lean).DefaultIfEmpty().Average():0}%, fear {100 * p.People.Select(b => b.Fear).DefaultIfEmpty().Average():0}%, trouble lately {p.Threat(Cal.TotalDays):0.0}. " + (p.Works.Count == 0 ? "Nothing built yet." : string.Join(", ", p.Works.Select(w => w.Finished ? w.Name : $"{w.Name} {100 * w.Progress.done / Math.Max(1, w.Progress.all)}% up"))) + (p.Said.Length > 0 ? $". Last settled on {p.Said}." : ".");
     public Work Make(string spec) => spec.Split(' ')[0] switch { "wall" => new Ring(Yard, spec), "pit" => new Pit(Yard, spec), "smithy" => new Smithy(Yard, spec), _ => new Building(Yard, spec) };
