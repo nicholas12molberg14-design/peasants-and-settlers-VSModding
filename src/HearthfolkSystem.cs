@@ -16,7 +16,8 @@ public class HearthfolkSystem : ModSystem
     ICoreServerAPI? sapi; public Surroundings Around = null!; public Shelter Shelter = null!; public Tools Tools = null!; public Game Game = null!; public Fields Fields = null!; public Footing Footing = null!; public Places Places = null!; public Paths Paths = null!;
     public static HearthfolkSystem? Of(IWorldAccessor w) => w.Side == EnumAppSide.Server ? w.Api.ModLoader.GetModSystem<HearthfolkSystem>() : null;
     public override void Start(ICoreAPI api) { api.RegisterEntityBehaviorClass(EntityBehaviorBody.Code, typeof(EntityBehaviorBody)); api.RegisterEntityBehaviorClass(EntityBehaviorPack.Code, typeof(EntityBehaviorPack)); if (api.Side == EnumAppSide.Server) { AiTaskRegistry.Register<AiTaskLive>(Id + ".live"); AiTaskRegistry.Register<AiTaskWary>(Id + ".wary"); } }
-    public override void AssetsFinalize(ICoreAPI api) { if (api.Side == EnumAppSide.Server) Game.Frighten(api, "peasant-*"); }
+    public override void AssetsFinalize(ICoreAPI api) { if (api.Side == EnumAppSide.Server) { Game.Frighten(api, "peasant-*"); Woodcraft.Start(); } }
+    public override void Dispose() { Woodcraft.Stop(); base.Dispose(); }
     public override void StartServerSide(ICoreServerAPI api)
     {
         sapi = api; Footing = new(api); Fields = new(api); api.Event.SaveGameLoaded += Fields.Load; api.Event.GameWorldSave += Fields.Save; Around = new(api, Tools = new(api), Fields); Shelter = new(api); Game = new(api); api.Event.SaveGameLoaded += Shelter.Load; api.Event.GameWorldSave += Shelter.Save; Paths = new(api); Places = new(api, this); api.Event.SaveGameLoaded += Places.Load; api.Event.GameWorldSave += Places.Save; api.Event.SaveGameLoaded += Paths.Load; api.Event.GameWorldSave += Paths.Save; api.Event.RegisterGameTickListener(_ => { Places.Wake(); Places.Tick(); }, 1300); var p = api.ChatCommands.Parsers;

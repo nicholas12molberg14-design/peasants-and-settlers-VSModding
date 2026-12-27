@@ -160,7 +160,7 @@ public partial class AiTaskLive : AiTaskBase
         float Sown(Plant p, Plot at) => Fields.Yields(p, at.Pos, at.Moist, at.Left[(int)p.Eats]) * Future;
         float SeedWorth(CollectibleObject c) { if (worthOf.TryGetValue(c, out float v)) return v; var p = Fields.Of(c); var at = plots.FirstOrDefault(); return worthOf[c] = p == null ? 0 : (at != null ? Sown(p, at) : Fields.Yields(p, here.AsBlockPos, .5f, 50) * Future * .7f) * .6f / (1 + unsown / 4f); }
         // nobody can use more of a tree than the fire takes in a night
-        float Worth(Gives g, BlockPos p, float walk) { if (g.Tree) { if (freshWorth <= 0 && stickWorth <= 0 && want[Goods.Log] <= 0) return 0; if (roof != null && p.DistanceTo(roof) < 7) return 0; int n = Around.Trunk(p); g = g with { BurnSeconds = Math.Min(700, g.BurnSeconds * n), Work = 2 + g.Work * n * .6f, Logs = n }; } return (Good(g) + g.BurnSeconds * 3.5f * freshWorth + g.Sticks * stickWorth / (1 + twigs / 3) + g.Straw * strawWorth + (g.Tree ? Math.Min(8, g.Logs) * want[Goods.Log] : 0) + Math.Min(4, g.Stones) * want[Goods.Stone] + (g.Seed == null ? 0 : g.Seeds * SeedWorth(g.Seed))) * seen / (walk + g.Work + 1.5f) * 6; }
+        float Worth(Gives g, BlockPos p, float walk) { if (g.Tree) { if (freshWorth <= 0 && stickWorth <= 0 && want[Goods.Log] <= 0) return 0; if (roof != null && p.DistanceTo(roof) < 7) return 0; int n = Around.Trunk(p); g = g with { BurnSeconds = Math.Min(700, g.BurnSeconds * n), Work = 2 + g.Work * n * .6f, Logs = n, Sticks = g.Sticks + (place?.Wood is { } own && p.DistanceTo(own) < 20 ? 1 : 0) }; } return (Good(g) + g.BurnSeconds * 3.5f * freshWorth + g.Sticks * stickWorth / (1 + twigs / 3) + g.Straw * strawWorth + (g.Tree ? Math.Min(8, g.Logs) * want[Goods.Log] : 0) + Math.Min(4, g.Stones) * want[Goods.Stone] + (g.Seed == null ? 0 : g.Seeds * SeedWorth(g.Seed))) * seen / (walk + g.Work + 1.5f) * 6; }
         // most of what is about is the same few things over and over, and one look at the kind says whether this one could beat what they have found already
         var kinds = new Dictionary<int, (float good, float work, (float good, float work)[] if_)>();
         foreach (var p in Around.Things(here, 34, dim))
@@ -300,7 +300,7 @@ public partial class AiTaskLive : AiTaskBase
     void Pick(BlockPos p)
     {
         var g = Around.Now(p, Held, out var with); if (g.Work <= 0) return; var ba = world.BlockAccessor; var tool = with == null ? null : Pack.FirstOrDefault(s => s.Itemstack.Collectible == with);
-        if (g.Tree) { foreach (var q in ((ItemAxe)with!).FindTree(world, p, out _, out _)) { bool log = ba.GetBlock(q) is BlockLog; ba.BreakBlock(q, null); if (log && tool is { Empty: false }) with.DamageItem(world, entity, tool); } return; }
+        if (g.Tree) { foreach (var q in ((ItemAxe)with!).FindTree(world, p, out _, out _)) { bool log = ba.GetBlock(q) is BlockLog; ba.BreakBlock(q, null); if (log && tool is { Empty: false }) with.DamageItem(world, entity, tool); } body.Practise(Woodcraft.Craft, 2); if (Place is { } mine && mine.Wood == null && p.DistanceTo(mine.Centre) is > 26 and < 64) mine.Wood = p.Copy(); return; }
         tool?.Itemstack.Collectible.DamageItem(world, entity, tool);
         if (g.Root && Around.Stub(ba.GetBlock(p)) is { } stub) { ba.BreakBlock(p, null); ba.SetBlock(stub.Id, p); }
         if (g.Fruits) ba.GetBlock(p).GetBEBehavior<BEBehaviorFruitingBush>(p)?.ConsumeOnePortion(entity); else { ba.BreakBlock(p, null); if (g.Straw > 0 && world.GetItem(new AssetLocation("game:drygrass")) is { } stalk) world.SpawnItemEntity(new ItemStack(stalk, g.Straw), p.ToVec3d().Add(.5, .3, .5)); }
@@ -323,7 +323,7 @@ public partial class AiTaskLive : AiTaskBase
     {
         if (!prey.Alive || Pack.FirstOrDefault(s => s.Itemstack.Collectible is Item i && Game.Flies(i) != null) is not { } spear) return;
         // nobody lets go with somebody standing in the way
-        float hand = body.Practice("throwing"); if (Game.Crossed(entity, prey, hand)) return; Game.Throw(entity, spear.TakeOut(1), prey, hand); spear.MarkDirty(); body.Practise("throwing"); foreach (var e in world.GetEntitiesAround(entity.Pos.XYZ, 10, 5, e => e != entity)) e.GetBehavior<EntityBehaviorBody>()?.Practise("throwing", .2f);
+        float hand = body.Practice("throwing"); if (Game.Crossed(entity, prey, hand)) return; Game.Throw(entity, spear.TakeOut(1), prey, hand); spear.MarkDirty(); body.Practise("throwing"); body.Practise(Woodcraft.Craft, .5f); foreach (var e in world.GetEntitiesAround(entity.Pos.XYZ, 10, 5, e => e != entity)) e.GetBehavior<EntityBehaviorBody>()?.Practise("throwing", .2f);
     }
     void Fetch(Entity e)
     {

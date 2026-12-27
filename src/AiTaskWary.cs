@@ -10,5 +10,6 @@ namespace Hearthfolk;
 public class AiTaskWary(EntityAgent entity, JsonObject task, JsonObject ai) : AiTaskFleeEntity(entity, task, ai)
 {
     readonly bool bold = task["boldByFire"].AsBool();
-    public override bool ShouldExecute() => base.ShouldExecute() && entity.GetBehavior<EntityBehaviorTaskAI>()?.TaskManager.GetTask<AiTaskLive>()?.Bold() != true && !(bold && HearthfolkSystem.Of(world)?.Around.Fires(entity.Pos.XYZ, 7, entity.Pos.Dimension).Any(f => f.IsBurning && f.Pos.DistanceTo(entity.Pos.AsBlockPos) < 7) == true);
+    float usual = -1; bool Look() { if (usual < 0) usual = Woodcraft.Reach(this); Woodcraft.Reach(this, usual * Woodcraft.Sees(entity.GetBehavior<EntityBehaviorBody>())); return base.ShouldExecute(); }
+    public override bool ShouldExecute() => Look() && entity.GetBehavior<EntityBehaviorTaskAI>()?.TaskManager.GetTask<AiTaskLive>()?.Bold() != true && !(bold && HearthfolkSystem.Of(world)?.Around.Fires(entity.Pos.XYZ, 7, entity.Pos.Dimension).Any(f => f.IsBurning && f.Pos.DistanceTo(entity.Pos.AsBlockPos) < 7) == true);
 }

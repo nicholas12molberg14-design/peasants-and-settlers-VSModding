@@ -112,15 +112,15 @@ public partial class AiTaskLive
         if (!Places.Meeting(place)) return; var c = place.Centre; for (int i = 0; i < 14; i++) { double a = world.Rand.NextDouble() * 6.283, r = 2.6 + world.Rand.NextDouble() * (1.5 + place.People.Count * .12); var p = c.AddCopy((int)Math.Round(Math.Cos(a) * r), 0, (int)Math.Round(Math.Sin(a) * r)); p.Y = Places.Yard.Ground(p.X, p.Z, p.dimension) + 1; if (!Footing.Stand(p) || world.GetEntitiesAround(p.ToVec3d().Add(.5, 0, .5), .8f, 1, e => e != entity && e is EntityAgent).Length > 0) continue; Offer(ref best, new("sitting down together", 15, p.ToVec3d().Add(.5, 0, .5), 1.2f, 20, "sit", null)); return; }
     }
 
-    /// <summary>A seed from a felled tree goes back into the ground, clear of the houses and of other trees.</summary>
+    /// <summary>A seed from a felled tree goes back into the ground where they fell their trees, clear of the houses and of other trees. That is how a wood comes to be theirs and stays one.</summary>
     void Replant(ref Act? best, Place place)
     {
         if (Pack.FirstOrDefault(s => s.Itemstack.Collectible is ItemTreeSeed) is not { } seed || world.GetBlock(new AssetLocation("game:sapling-" + seed.Itemstack.Collectible.Variant["type"] + "-free")) is not { } young) return; var ba = world.BlockAccessor;
         for (int i = 0; i < 8; i++)
         {
-            double a = world.Rand.NextDouble() * 6.283, r = 6 + world.Rand.NextDouble() * 12; var p = entity.Pos.AsBlockPos.AddCopy((int)(Math.Cos(a) * r), 0, (int)(Math.Sin(a) * r)); p.Y = Places.Yard.Ground(p.X, p.Z, p.dimension); double off = p.DistanceTo(place.Centre); if (off < 26 || off > 60 || ba.GetBlock(p).BlockMaterial != EnumBlockMaterial.Soil || !Places.Yard.Clear(p.UpCopy()) || Fields.Ours(p.UpCopy()) || place.Works.Any(w => w.Over(p.X, p.Z, 5)) || ba.GetRainMapHeightAt(p) > p.Y + 1 || Hopeless(p.UpCopy())) continue;
+            double a = world.Rand.NextDouble() * 6.283, r = 6 + world.Rand.NextDouble() * 12; var p = (place.Wood ?? entity.Pos.AsBlockPos).AddCopy((int)(Math.Cos(a) * r), 0, (int)(Math.Sin(a) * r)); p.Y = Places.Yard.Ground(p.X, p.Z, p.dimension); double off = p.DistanceTo(place.Centre); if (off < 26 || off > 60 || ba.GetBlock(p).BlockMaterial != EnumBlockMaterial.Soil || !Places.Yard.Clear(p.UpCopy()) || Fields.Ours(p.UpCopy()) || place.Works.Any(w => w.Over(p.X, p.Z, 5)) || ba.GetRainMapHeightAt(p) > p.Y + 1 || Hopeless(p.UpCopy())) continue;
             bool room = true; for (int x = -3; x <= 3 && room; x++) for (int z = -3; z <= 3; z++) for (int y = 0; y <= 2; y++) if (ba.GetBlock(p.AddCopy(x, y, z)) is BlockLog or BlockSapling) { room = false; break; } if (!room) continue;
-            var at = p.UpCopy(); Offer(ref best, new("planting a tree", 5f / (Walk(at.ToVec3d()) + 3) * 6, at.ToVec3d().Add(.5, 0, .5), 2.2f, 3, "gather", () => { if (seed.Empty || !Places.Yard.Clear(at)) return; ba.SetBlock(young.Id, at); ba.MarkBlockModified(at); seed.TakeOut(1); seed.MarkDirty(); body.Practise("forestry"); }, at)); return;
+            var at = p.UpCopy(); Offer(ref best, new("planting a tree", 14f / (Walk(at.ToVec3d()) + 12) * 6, at.ToVec3d().Add(.5, 0, .5), 2.2f, 3, "gather", () => { if (seed.Empty || !Places.Yard.Clear(at)) return; ba.SetBlock(young.Id, at); ba.MarkBlockModified(at); seed.TakeOut(1); seed.MarkDirty(); body.Practise(Woodcraft.Craft, 2); place.Wood ??= at.Copy(); }, at)); return;
         }
     }
 

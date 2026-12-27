@@ -78,13 +78,27 @@ public class Watch : ModSystem
         {
             long t0 = clock.ElapsedMilliseconds; var spec = kind switch { "hut" => P.House(p, "hut", 5, 5, 2, 0), "granary" => P.House(p, kind, 5, 4, 2, 6), "silo" => P.House(p, kind, 3, 3, 3, 3), "hall" => P.House(p, kind, 7, 11, 3, 0), "pit" => P.Dig(p), _ => p.Pit == null && !p.Works.Any(w => w is Pit) ? null : P.Round(p) }; if (spec == null) { Say("nowhere for " + kind); continue; }
             long t1 = clock.ElapsedMilliseconds; var w = P.Make(spec); long t2 = clock.ElapsedMilliseconds; p.Works.Add(w); int n = 0, no = 0; for (int i = 0; i < 4000 && !w.Finished; i++) { var ready = w.Ready(30).ToList(); if (ready.Count == 0) break; foreach (var k in ready) if (w.Do(k, null!)) n++; else no++; w.Again(); } long t3 = clock.ElapsedMilliseconds;
-            Say($"{kind}: {spec} | {w.Cells.Count} pieces, {n} done, {no} not, {w.Left} left, {string.Join(" ", Enumerable.Range(0, 5).Select(g => w.Cells.Sum(q => q.Bill[g]) + " " + Goods.Names[g]))}, looking {t1 - t0} ms, laying out {t2 - t1} ms, putting up {t3 - t2} ms"); foreach (var q in w.Cells.Where(q => !q.Done).Take(5)) Say($"  left {q.Job} {q.Pos} {api.World.BlockAccessor.GetBlock(q.Pos).Code}");
+            Say($"{kind}: {spec} | {w.Cells.Count} pieces, {n} done, {no} not, {w.Left} left, {string.Join(" ", Enumerable.Range(0, 5).Select(g => w.Cells.Sum(q => q.Bill[g]) + " " + Goods.Names[g]))}, looking {t1 - t0} ms, laying out {t2 - t1} ms, putting up {t3 - t2} ms"); if (!w.Finished) Say("  lacks " + w.Lacking(16));
         }
         api.Event.RegisterCallback(_ =>
         {
             var rooms = api.ModLoader.GetModSystem<RoomRegistry>(); foreach (var h in p.Houses) { var q = h.Boxes.Count > 0 ? h.Boxes[0] : h.Beds.Count > 0 ? h.Beds[0] : h.Fire!; var r = rooms.GetRoomForPosition(q); var bx = api.World.BlockAccessor.GetBlockEntity(q) as BlockEntityContainer; Say($"{h.Use} at {h.At} door {h.Door}: exits {r.ExitCount}, cooling walls {r.CoolingWallCount}, others {r.NonCoolingWallCount}, sky {r.SkylightCount}, small {r.IsSmallRoom}, food keeps {(bx == null ? 0 : 1 / Math.Max(.01, bx.Inventory.GetTransitionSpeedMul(EnumTransitionType.Perish, new ItemStack(api.World.GetItem(new AssetLocation("game:fruit-blueberry")))))):0.0} times as long, closed in {api.ModLoader.GetModSystem<HearthfolkSystem>().Shelter.Enclosed(q):0.0}, door block {api.World.BlockAccessor.GetBlock(h.Door).Code}"); }
-            Draw(file, c, (int)Env("FOLK_FAR", 24)); api.Server.ShutDown();
-        }, 4000);
+            foreach (var h in p.Houses.Where(h => h.Boxes.Count > 0)) foreach (var x in h.Boxes.GroupBy(b => (b.X, b.Z)).Select(g => g.First())) Say($"  up from {x} in the {h.Use}: " + string.Join(", ", Enumerable.Range(0, h.Shape.High + 5).Select(i => x.UpCopy(i)).Select(q => $"{api.World.BlockAccessor.GetLightLevel(q, EnumLightLevelType.OnlySunLight)}/{api.World.BlockAccessor.GetBlock(q).GetLightAbsorption(api.World.BlockAccessor, q)}{((api.World.BlockAccessor.GetBlockEntity(q) as BlockEntityMicroBlock)?.BlockIds.Select(b => api.World.GetBlock(b)).Aggregate("", (t, b) => t + " " + b.Code.Path + b.LightAbsorption))}")));
+            Noticed(c); Draw(file, c, (int)Env("FOLK_FAR", 24)); api.Server.ShutDown();
+        }, 20000); // the light takes a while to settle
+    }
+    /// <summary>From how far off, as a share of the usual distance, a drifter and a wolf notice somebody green and an old forester.</summary>
+    void Noticed(BlockPos c)
+    {
+        Entity Put(string kind, int x) { var e = api.World.ClassRegistry.CreateEntity(api.World.EntityTypes.First(t => t.Code.Path.StartsWith(kind))); e.Pos.SetPos(c.X + x + .5, P.Yard.Ground(c.X + x, c.Z, 0) + 1, c.Z + .5); api.World.SpawnEntity(e); return e; }
+        var man = Put("peasant-male", 14); var b = man.GetBehavior<EntityBehaviorBody>()!; foreach (var kind in new[] { "drifter-normal", "wolf-eurasian-adult-male" })
+        {
+            var e = Put(kind, 0); double d = e.Pos.DistanceTo(man.Pos); foreach (var k in e.GetBehavior<EntityBehaviorTaskAI>()!.TaskManager.AllTasks.Where(k => k.GetType().Name.StartsWith("AiTaskSeekEntity")))
+            {
+                var m = k.GetType().GetMethod("CanSense", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic)!; double From() { for (double r = d * .5; r < d * 4; r += .1) if ((bool)m.Invoke(k, [man, r])!) return d / r; return 0; }
+                b.entity.WatchedAttributes.GetTreeAttribute(EntityBehaviorBody.Code)?.RemoveAttribute("practice"); double green = From(); b.Practise(Woodcraft.Craft, 75); Say($"{kind} notices a newcomer to the woods at {green:0.00} and an old forester at {From():0.00} of its usual distance"); 
+            }
+        }
     }
     void Begin(BlockPos sp)
     {

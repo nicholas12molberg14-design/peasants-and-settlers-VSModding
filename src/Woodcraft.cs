@@ -1,0 +1,35 @@
+using System;
+using HarmonyLib;
+using Vintagestory.API.Common;
+using Vintagestory.API.Common.Entities;
+using Vintagestory.GameContent;
+
+namespace Hearthfolk;
+
+/// <summary>What days spent among trees teach: to see a thing coming before it has seen you. The game lets a creature judge how far off it notices a player, but not anybody else, so that one question is asked here for the people as well.</summary>
+public static class Woodcraft
+{
+    public const string Craft = "forestry";
+    /// <summary>0 for somebody who has never been out, towards 1 for an old forester.</summary>
+    public static float Skill(EntityBehaviorBody? b) => b == null ? 0 : 1 - (float)Math.Exp(-b.Practice(Craft) / 25);
+    /// <summary>At how much of its usual distance a creature notices this person. Going slowly helps anybody, knowing how to go helps more, and somebody hacking at a tree is heard as far as anyone.</summary>
+    public static float Noticed(EntityBehaviorBody b) { var v = b.entity.Pos.Motion; bool still = v.X * v.X + v.Z * v.Z < 1e-5; return (still ? .85f : 1) * (1 - .55f * Skill(b)); }
+    /// <summary>How much sooner they see what is coming.</summary>
+    public static float Sees(EntityBehaviorBody? b) => 1 + .8f * Skill(b);
+
+    static Harmony? harmony;
+    public static void Start()
+    {
+        if (harmony != null) return; harmony = new Harmony(HearthfolkSystem.Id); var after = new HarmonyMethod(typeof(Woodcraft), nameof(After));
+        foreach (var t in new[] { typeof(AiTaskBaseTargetable), typeof(AiTaskBaseTargetableR) }) if (AccessTools.DeclaredMethod(t, "CanSense", [typeof(Entity), typeof(double)]) is { } m) harmony.Patch(m, postfix: after);
+    }
+    public static void Stop() { harmony?.UnpatchAll(HearthfolkSystem.Id); harmony = null; }
+    static void After(AiTaskBase __instance, Entity __0, double __1, ref bool __result)
+    {
+        if (!__result || __instance is AiTaskWary || __0 is EntityPlayer || __0.GetBehavior<EntityBehaviorBody>() is not { } b || Me(__instance) is not { } me || me.HasBehavior<EntityBehaviorBody>()) return;
+        if (me.Pos.DistanceTo(__0.Pos) > Math.Max(2.5, __1 * Noticed(b))) __result = false;
+    }
+    static readonly AccessTools.FieldRef<AiTaskBase, EntityAgent> Me = AccessTools.FieldRefAccess<AiTaskBase, EntityAgent>("entity");
+    static readonly AccessTools.FieldRef<AiTaskFleeEntity, float> Range = AccessTools.FieldRefAccess<AiTaskFleeEntity, float>("seekingRange");
+    public static float Reach(AiTaskFleeEntity t) => Range(t); public static void Reach(AiTaskFleeEntity t, float to) => Range(t) = to;
+}

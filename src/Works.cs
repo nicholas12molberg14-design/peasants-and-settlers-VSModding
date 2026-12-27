@@ -66,7 +66,7 @@ public abstract class Work(Yard yard, string spec)
     bool Held(Cell c)
     {
         if (c.Job is Job.Clear or Job.Put or Job.Fill || this is Pit) return true; if (c.Job == Job.Cover && State(c.Pos) == 1) return Yard.Solid(c.Pos.DownCopy()) || !Cells.Any(k => k.Job == Job.Cover && !k.Done && k.Pos.X == c.Pos.X && k.Pos.Z == c.Pos.Z && k.Pos.Y == c.Pos.Y - 1);
-        if (Yard.Ba.GetBlock(c.Pos.DownCopy()) is { Id: > 0 } b && b.Replaceable < 5000 && b.BlockMaterial != EnumBlockMaterial.Leaves) return true; return c.Job != Job.Lay && BlockFacing.HORIZONTALS.Any(f => State(c.Pos.AddCopy(f)) >= 1);
+        if (Yard.Ba.GetBlock(c.Pos.DownCopy()) is { Id: > 0 } b && b.Replaceable < 5000 && b.BlockMaterial != EnumBlockMaterial.Leaves) return true; bool At_(int x, int z) => State(c.Pos.AddCopy(x, 0, z)) >= 1; if (c.Job == Job.Lay) return At_(-1, 0) && At_(1, 0) || At_(0, -1) && At_(0, 1); /* a lintel */ return BlockFacing.HORIZONTALS.Any(f => State(c.Pos.AddCopy(f)) >= 1);
     }
 
     /// <summary>Does one piece. False if it cannot be done just now, such as when somebody stands there.</summary>
@@ -88,8 +88,10 @@ public abstract class Work(Yard yard, string spec)
         cut.Place(w, c.Pos, c.Job == Job.Frame ? Unfinished : Name); Done(c); return true;
     }
     /// <summary>What still holds it up, for the curious.</summary>
-    public string Lacking(int most) => string.Join("; ", Cells.Where(c => !c.Done).Take(most).Select(c => $"{c.Job} at {c.Pos.X - At.X},{c.Pos.Y - At.Y},{c.Pos.Z - At.Z}{(Held(c) ? "" : " unheld")}{(Stand(c, c.Pos.ToVec3d(), _ => false) == null ? " no footing" : "")} there: {Yard.Ba.GetBlock(c.Pos).Code.Path}"));
-    void Done(Cell c) { c.Done = true; if (looked > 0) left--; Ever |= left == 0; if (left == 0) Again(); }
+    public string Lacking(int most) => string.Join("; ", Cells.Where(c => !c.Done).Take(most).Select(c => $"{c.Job} at {c.Pos.X - At.X},{c.Pos.Y - At.Y},{c.Pos.Z - At.Z}{(Held(c) ? "" : " unheld")}{(Stand(c, c.Pos.ToVec3d(), _ => false) == null ? " no footing" : "")} there: {Yard.Ba.GetBlock(c.Pos).Code.Path} on {Yard.Ba.GetBlock(c.Pos.DownCopy()).Code.Path}"));
+    void Done(Cell c) { c.Done = true; if (looked > 0) left--; Ever |= left == 0; if (left == 0) { Again(); Yard.World.RegisterCallback(_ => Darken(), 4000); } }
+    /// <summary>The game settles the light while a wall is still half there, and leaves daylight behind it. Once all is up it is asked to look again, or a store would never be as cool as it ought to be.</summary>
+    public void Darken() { foreach (var p in Cells.Where(c => c.Job is Job.Cover or Job.Lay && c.Sets == null).Select(c => c.Pos).OrderByDescending(p => p.Y)) if (Yard.Ba.GetBlock(p).GetLightAbsorption(Yard.Ba, p) is > 0 and var a) Yard.Ba.MarkAbsorptionChanged(0, a, p); }
 
     /// <summary>Where to stand to work on it: the nearest footing within an arm and a ladder of the piece, and never shut in behind it.</summary>
     public BlockPos? Stand(Cell c, Vec3d me, System.Func<BlockPos, bool> hopeless)

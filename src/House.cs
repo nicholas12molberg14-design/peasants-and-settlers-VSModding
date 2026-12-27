@@ -19,8 +19,8 @@ public class House
     public Stuff At(float x, float y, float z, bool covered)
     {
         float w = Wide * 16, d = Deep * 16, h = High * 16; if (x < -Over - 1 || x > w + Over + 1 || z < -Over - 1 || z > d + Over + 1) return Stuff.None;
-        // ---- the roof: two slopes from the eaves to the ridge
-        float side = Math.Min(x, w - x), under = h - 1 + (side - Outer) * Pitch, slope = (float)Math.Sqrt(1 + Pitch * Pitch), above = (y - under) / slope, along = (side + Over) * slope;
+        // ---- the roof: two slopes from the eaves to the ridge, a little higher over a ceiling, which has to be earth from side to side to keep the daylight out
+        float side = Math.Min(x, w - x), under = h - 1 + (Closed ? 8 : 0) + (side - Outer) * Pitch, slope = (float)Math.Sqrt(1 + Pitch * Pitch), above = (y - under) / slope, along = (side + Over) * slope;
         if (y > h - 24 && above > -3 && side > -Over && z > -Over && z < d + Over)
         {
             float n = (float)Math.Floor(z / 14), rz = z - n * 14 - 7 + (Hash((int)n, 1) - .5f) * 3, ra = above + 1.4f; if (rz * rz + ra * ra < 3.2f && z > -7 && z < d + 7) return Stuff.Pole;
@@ -51,7 +51,7 @@ public class House
             if (e < 10 && Grain.Drift(u / 7 + 9, 60 + (int)(y / 5), Seed) > .93f) return Math.Abs(v) < .95f && e > 8 ? Stuff.Rod : e > 9 ? Stuff.Daub : Stuff.None; return Stuff.Daub;
         }
         if (!covered) return Stuff.None;
-        if (Closed) return y >= h && y < h + 9 ? Stuff.Turf : Stuff.None;
+        if (Closed) return y >= h && y < h + 13 ? Stuff.Turf : Stuff.None;
         return Beds && y >= 0 && y < 2.2f + 1.2f * Hash((int)(x / 2), (int)(z / 2), 21) && Math.Abs(x - w / 2) > 8 ? Hash((int)(x / 1.5f), (int)(z / 5), 22) > .5f ? Stuff.OldStraw : Stuff.Straw : Stuff.None;
     }
     // ---- turning it: 0 leaves the door to the north, 1 east, 2 south, 3 west

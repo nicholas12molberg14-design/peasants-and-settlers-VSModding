@@ -14,7 +14,7 @@ namespace Hearthfolk;
 /// <summary>Somewhere people have settled: the fire it began at, what they have built and are building, and what has happened to them there.</summary>
 public class Place(BlockPos centre)
 {
-    public readonly BlockPos Centre = centre; public readonly List<Work> Works = []; public readonly List<(float x, float z, double day, float weight)> Attacks = []; public double Meet, Came; public BlockPos? Road; public long Alarm = -99999999;
+    public readonly BlockPos Centre = centre; public readonly List<Work> Works = []; public readonly List<(float x, float z, double day, float weight)> Attacks = []; public double Meet, Came; public BlockPos? Road, Wood; public long Alarm = -99999999;
     public List<EntityBehaviorBody> People = []; public readonly Dictionary<string, BlockPos> Own = []; public string Said = "";
     public IEnumerable<Building> Houses => Works.OfType<Building>(); public IEnumerable<Building> Stores => Houses.Where(h => h.Boxes.Count > 0 && h.Cells.Any(c => c.Job == Job.Put && c.Done && h.Boxes.Contains(c.Pos))); public Pit? Pit => Works.OfType<Pit>().FirstOrDefault(p => p.Finished || p.Ever); public Ring? Wall => Works.OfType<Ring>().FirstOrDefault();
     public float Stock, Holds; public long Counted = -99999999;
@@ -187,12 +187,12 @@ public class Places(ICoreServerAPI api, HearthfolkSystem sys)
 
     // ---- kept with the world
     const string Key = HearthfolkSystem.Id + ":places"; static string N(double d) => d.ToString("0.###", CultureInfo.InvariantCulture); static double D(string s) => double.Parse(s, CultureInfo.InvariantCulture);
-    public void Save() => api.WorldManager.SaveGame.StoreData(Key, All.Select(p => string.Join("\n", new[] { $"at {p.Centre.X} {p.Centre.Y} {p.Centre.Z} {p.Centre.dimension} {N(p.Meet)} {N(p.Came)}" }.Concat(p.Road is { } r ? [$"road {r.X} {r.Y} {r.Z}"] : []).Concat(p.Attacks.Select(a => $"hurt {N(a.x)} {N(a.z)} {N(a.day)} {N(a.weight)}")).Concat(p.Own.Select(o => $"bed {o.Key} {o.Value.X} {o.Value.Y} {o.Value.Z}")).Concat(p.Works.Select(w => $"work {N(w.Worth)} {(w.Ever ? 1 : 0)} {w.Spec}")))).ToList());
+    public void Save() => api.WorldManager.SaveGame.StoreData(Key, All.Select(p => string.Join("\n", new[] { $"at {p.Centre.X} {p.Centre.Y} {p.Centre.Z} {p.Centre.dimension} {N(p.Meet)} {N(p.Came)}" }.Concat(p.Road is { } r ? [$"road {r.X} {r.Y} {r.Z}"] : []).Concat(p.Wood is { } o_ ? [$"wood {o_.X} {o_.Y} {o_.Z}"] : []).Concat(p.Attacks.Select(a => $"hurt {N(a.x)} {N(a.z)} {N(a.day)} {N(a.weight)}")).Concat(p.Own.Select(o => $"bed {o.Key} {o.Value.X} {o.Value.Y} {o.Value.Z}")).Concat(p.Works.Select(w => $"work {N(w.Worth)} {(w.Ever ? 1 : 0)} {w.Spec}")))).ToList());
     public void Load()
     {
         foreach (var s in api.WorldManager.SaveGame.GetData<List<string>>(Key) ?? [])
         {
-            Place? p = null; foreach (var line in s.Split('\n')) { var a = line.Split(' '); switch (a[0]) { case "at": All.Add(p = new Place(new BlockPos((int)D(a[1]), (int)D(a[2]), (int)D(a[3]), (int)D(a[4]))) { Meet = D(a[5]), Came = D(a[6]) }); break; case "road": p!.Road = new BlockPos((int)D(a[1]), (int)D(a[2]), (int)D(a[3]), p.Centre.dimension); break; case "hurt": p!.Attacks.Add(((float)D(a[1]), (float)D(a[2]), D(a[3]), (float)D(a[4]))); break; case "bed": p!.Own[a[1]] = new BlockPos((int)D(a[2]), (int)D(a[3]), (int)D(a[4]), p.Centre.dimension); break; case "work": waiting.Add((p!, (float)D(a[1]), a[2] == "1", string.Join(' ', a.Skip(3)))); break; } }
+            Place? p = null; foreach (var line in s.Split('\n')) { var a = line.Split(' '); switch (a[0]) { case "at": All.Add(p = new Place(new BlockPos((int)D(a[1]), (int)D(a[2]), (int)D(a[3]), (int)D(a[4]))) { Meet = D(a[5]), Came = D(a[6]) }); break; case "road": p!.Road = new BlockPos((int)D(a[1]), (int)D(a[2]), (int)D(a[3]), p.Centre.dimension); break; case "wood": p!.Wood = new BlockPos((int)D(a[1]), (int)D(a[2]), (int)D(a[3]), p.Centre.dimension); break; case "hurt": p!.Attacks.Add(((float)D(a[1]), (float)D(a[2]), D(a[3]), (float)D(a[4]))); break; case "bed": p!.Own[a[1]] = new BlockPos((int)D(a[2]), (int)D(a[3]), (int)D(a[4]), p.Centre.dimension); break; case "work": waiting.Add((p!, (float)D(a[1]), a[2] == "1", string.Join(' ', a.Skip(3)))); break; } }
         }
     }
     // a plan can only be laid out again once the ground it is on has been loaded
