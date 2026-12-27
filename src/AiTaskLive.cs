@@ -29,7 +29,7 @@ public partial class AiTaskLive : AiTaskBase
     /// <summary>How things people tried have ended, for the test and for finding out why somebody is stuck.</summary>
     public static readonly Dictionary<string, int> Ends = [];
     void End(string how) { string k = act!.Name + ": " + how; Ends[k] = Ends.GetValueOrDefault(k) + 1; }
-    Surroundings Around => HearthfolkSystem.Of(world)!.Around; Shelter Shelter => HearthfolkSystem.Of(world)!.Shelter; Tools Tools => HearthfolkSystem.Of(world)!.Tools; Game Game => HearthfolkSystem.Of(world)!.Game; Fields Fields => HearthfolkSystem.Of(world)!.Fields; Footing Footing => HearthfolkSystem.Of(world)!.Footing;
+    Surroundings Around => HearthfolkSystem.Of(world)!.Around; Shelter Shelter => HearthfolkSystem.Of(world)!.Shelter; Tools Tools => HearthfolkSystem.Of(world)!.Tools; Game Game => HearthfolkSystem.Of(world)!.Game; Fields Fields => HearthfolkSystem.Of(world)!.Fields; Settling Settling => HearthfolkSystem.Of(world)!.Settling; Footing Footing => HearthfolkSystem.Of(world)!.Footing;
     public AiTaskLive(EntityAgent e, JsonObject task, JsonObject ai) : base(e, task, ai) { body = e.GetBehavior<EntityBehaviorBody>() ?? throw new InvalidOperationException("hearthfolk.live needs hearthfolk.body listed before taskai"); MinCooldownMs = 150; MaxCooldownMs = 700; }
 
     // ---- what I have
@@ -61,7 +61,7 @@ public partial class AiTaskLive : AiTaskBase
     float Fed => entity.GetBehavior<EntityBehaviorHunger>()?.Saturation ?? 0;
 
     /// <summary>What could hurt them, judged by whether it bites and not by its name.</summary>
-    static bool Bites(Entity e) => e.Alive && !e.HasBehavior<EntityBehaviorBody>() && e is not EntityPlayer && e.GetBehavior<EntityBehaviorTaskAI>()?.TaskManager.AllTasks.Any(t => t is AiTaskMeleeAttack or AiTaskMeleeAttackR) == true;
+    internal static bool Bites(Entity e) => e.Alive && !e.HasBehavior<EntityBehaviorBody>() && e is not EntityPlayer && e.GetBehavior<EntityBehaviorTaskAI>()?.TaskManager.AllTasks.Any(t => t is AiTaskMeleeAttack or AiTaskMeleeAttackR or AiTaskThrowAtEntity or AiTaskShootAtEntityR) == true;
     Entity[] dangers = []; int baffled; bool shut; float alight; // shut in, and at work on the way out: that isn't forgotten over a meal
     bool Beyond(BlockPos at) => Place is { } p && Places.Beyond(p, at, entity.Pos.AsBlockPos);
     void Offer(ref Act? best, Act a) { if (a.Reach < 50 && a.Name != "fighting") foreach (var d in dangers) { double q = d.Pos.DistanceTo(a.At); if (q < 25) a.Worth *= (float)(.02 + .98 * q * q * q * q / 390625); } if (a.Reach < 50 && a.Name is not ("fighting" or Refuge_)) a.Worth /= 1 + Scars(a.At); if (abode != null && a.Reach < 50 && a.Prey == null && a.Name is not ("fighting" or Refuge_ or "going home" or "going foraging" or "exploring" or "going to the wood" or "going for reeds" or "going for clay" or "going for ore")) // those have it in already
@@ -138,6 +138,7 @@ public partial class AiTaskLive : AiTaskBase
                 if (body.Tired > .25f) Offer(ref best, new("sleeping", Sleepy(dark) * 1.2f, spot, .7f, 600, "sleep", null) { Until = Woken });
             }
         }
+        else if (place == null && body.Hearth == null && Settling.Bound(entity.EntityId, here.AsBlockPos) is { } bound && !Hopeless(bound) && here.DistanceTo(bound.ToVec3d()) > 9) Offer(ref best, new("going to settle", 45, bound.ToVec3d().Add(.5, 0, .5), 6, .5f, "look", null) { Search = 14000 });
         else if (fuel >= 90 && needFire && HearthSpot(here) is { } pit) Offer(ref best, new("building a fire", 26 * chill, pit.ToVec3d().Add(.5, 0, .5), 2.2f, 6, "work", () => MakePit(pit), pit));
         if (body.Tired > .3f) Offer(ref best, new("sleeping", Sleepy(dark) * (body.Warmth > .4f ? .8f : .3f), here, 99, 600, "sleep", null) { Until = Woken });
 
@@ -169,7 +170,7 @@ public partial class AiTaskLive : AiTaskBase
         // in wet country the trees over a fire are what keeps it burning, and those they leave alone
         var home_ = fire?.Pos ?? body.Hearth; var roof = home_ != null && Math.Max(rain, body.Lately.Wet) > .15f && Lasts(home_, 1) == 1 ? home_ : null;
         // ---- the ground: one more plant is worth all it will feed them, less for being a long way off, less the more there is in the ground already, and nothing to somebody who won't live to see it
-        var plots = hearth != null ? Fields.Land(body.Hearth!) : []; int unsown = Pack.Where(s => s.Itemstack.Collectible.NutritionProps == null && Fields.Of(s.Itemstack.Collectible) != null).Sum(s => s.StackSize); var worthOf = new Dictionary<CollectibleObject, float>();
+        var plots = (place?.Centre ?? body.Hearth) is { } midst ? Fields.Land(midst) : [] /* what is sown by some fire a mile off is seen to by nobody */; int unsown = Pack.Where(s => s.Itemstack.Collectible.NutritionProps == null && Fields.Of(s.Itemstack.Collectible) != null).Sum(s => s.StackSize); var worthOf = new Dictionary<CollectibleObject, float>();
         float Sown(Plant p, Plot at) => Fields.Yields(p, at.Pos, at.Moist, at.Left[(int)p.Eats]) * Future;
         float SeedWorth(CollectibleObject c) { if (worthOf.TryGetValue(c, out float v)) return v; var p = Fields.Of(c); var at = plots.FirstOrDefault(); return worthOf[c] = p == null ? 0 : (at != null ? Sown(p, at) : Fields.Yields(p, here.AsBlockPos, .5f, 50) * Future * .7f) * .6f / (1 + unsown / 4f); }
         // nobody can use more of a tree than the fire takes in a night

@@ -97,22 +97,22 @@ public class Surroundings(ICoreServerAPI api, Tools tools, Fields fields)
         var held = Knives; float most = 0; foreach (var q in s.Things) { var on = ba.GetBlock(q); if (Of(on, held[0]).FoodCode == null && Of(on).FoodCode == null || !Safe(q, held, out float eats)) continue; s.Food += eats; if (eats > most) { most = eats; s.Best = q; } }
         return patches[key] = s;
     }
-    IEnumerable<Seen> Near(Vec3d at, int range, int dim)
+    IEnumerable<Seen> Near(Vec3d at, int range, int dim, System.Func<BlockPos, bool>? there = null)
     {
         int x0 = (int)Math.Floor((at.X - range) / Patch), x1 = (int)Math.Floor((at.X + range) / Patch), z0 = (int)Math.Floor((at.Z - range) / Patch), z1 = (int)Math.Floor((at.Z + range) / Patch);
-        for (int x = x0; x <= x1; x++) for (int z = z0; z <= z1; z++) yield return Look(x, z, dim);
+        for (int x = x0; x <= x1; x++) for (int z = z0; z <= z1; z++) if (there == null || there(new BlockPos(x * Patch, 1, z * Patch, dim))) yield return Look(x, z, dim);
     }
     List<Item>? knives; List<Item> Knives => knives ??= [api.World.GetItem(new AssetLocation("game:knife-generic-flint"))!];
     bool Safe(BlockPos p, List<Item> held, out float eats) { var g = Now(p, held, out _); eats = g.Satiety; return g.FoodCode != null && eats > 0 && EntityBehaviorBody.Common(api.World, g.FoodCode) >= 0; }
     /// <summary>The wild food on each patch of ground about here.</summary>
-    public IEnumerable<((int, int) patch, BlockPos? at, float food)> Forage(Vec3d at, int range, int dim)
+    public IEnumerable<((int, int) patch, BlockPos? at, float food)> Forage(Vec3d at, int range, int dim, System.Func<BlockPos, bool>? there = null)
     {
         int x0 = (int)Math.Floor((at.X - range) / Patch), x1 = (int)Math.Floor((at.X + range) / Patch), z0 = (int)Math.Floor((at.Z - range) / Patch), z1 = (int)Math.Floor((at.Z + range) / Patch);
-        for (int x = x0; x <= x1; x++) for (int z = z0; z <= z1; z++) { var s = Look(x, z, dim); if (s.At > 0) yield return ((x, z), s.Best, s.Food); }
+        for (int x = x0; x <= x1; x++) for (int z = z0; z <= z1; z++) { if (there != null && !there(new BlockPos(x * Patch, 1, z * Patch, dim))) continue; var s = Look(x, z, dim); if (s.At > 0) yield return ((x, z), s.Best, s.Food); }
     }
     public HearthfolkSystem? Sys;
     /// <summary>Clay, ore and gravel worth washing that show at the surface about here.</summary>
-    public (IEnumerable<(BlockPos at, int good)> lodes, IEnumerable<BlockPos> grit) Ground(Vec3d at, int range, int dim) { var near = Near(at, range, dim).ToList(); return (near.SelectMany(s => s.Lodes), near.SelectMany(s => s.Grit)); }
+    public (IEnumerable<(BlockPos at, int good)> lodes, IEnumerable<BlockPos> grit) Ground(Vec3d at, int range, int dim, System.Func<BlockPos, bool>? there = null) { var near = Near(at, range, dim, there).ToList(); return (near.SelectMany(s => s.Lodes), near.SelectMany(s => s.Grit)); }
     public IEnumerable<BlockPos> Things(Vec3d at, int range, int dim) => Near(at, range, dim).SelectMany(s => s.Things);
     public IEnumerable<BlockEntityFirepit> Fires(Vec3d at, int range, int dim) => Near(at, range, dim).SelectMany(s => s.Fires).Select(p => api.World.BlockAccessor.GetBlockEntity(p)).OfType<BlockEntityFirepit>();
     public void NewFire(BlockPos p) => Look((int)Math.Floor(p.X / (double)Patch), (int)Math.Floor(p.Z / (double)Patch), p.dimension).Fires.Add(p.Copy());
