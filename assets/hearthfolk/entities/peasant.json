@@ -521,73 +521,14 @@
      {
       "code": "hearthfolk.wary",
       "entityCodes": [
-       "drifter-*",
-       "shiver-*",
-       "bowtorn-*"
+       "*"
       ],
       "priority": 1.6,
       "movespeed": 0.04,
-      "seekingRange": 9,
-      "fleeingDistance": 17,
+      "seekingRange": 26,
+      "fleeingDistance": 24,
       "animation": "run",
       "animationSpeed": 1.6,
-      "boldByFire": false,
-      "mincooldown": 3000,
-      "maxcooldown": 5000
-     },
-     {
-      "code": "hearthfolk.wary",
-      "entityCodes": [
-       "wolf-*",
-       "bear-*",
-       "hyena-*"
-      ],
-      "priority": 1.6,
-      "movespeed": 0.04,
-      "seekingRange": 14,
-      "fleeingDistance": 22,
-      "animation": "run",
-      "animationSpeed": 1.6,
-      "skipEntityCodes": [
-       "*-baby-*"
-      ],
-      "boldByFire": true,
-      "mincooldown": 3000,
-      "maxcooldown": 5000
-     },
-     {
-      "code": "hearthfolk.wary",
-      "entityCodes": [
-       "pig-*-male"
-      ],
-      "priority": 1.6,
-      "movespeed": 0.04,
-      "seekingRange": 13,
-      "fleeingDistance": 22,
-      "animation": "run",
-      "animationSpeed": 1.6,
-      "skipEntityCodes": [
-       "*-baby-*"
-      ],
-      "boldByFire": true,
-      "mincooldown": 3000,
-      "maxcooldown": 5000
-     },
-     {
-      "code": "hearthfolk.wary",
-      "entityCodes": [
-       "pig-*-female"
-      ],
-      "priority": 1.6,
-      "movespeed": 0.04,
-      "seekingRange": 11,
-      "fleeingDistance": 18,
-      "animation": "run",
-      "animationSpeed": 1.6,
-      "skipEntityCodes": [
-       "*-baby-*"
-      ],
-      "boldByFire": true,
       "mincooldown": 3000,
       "maxcooldown": 5000
      },

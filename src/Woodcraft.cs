@@ -38,8 +38,6 @@ public static class Woodcraft
         foreach (var f in sys.Around.Fires(p, 8, at.Pos.Dimension)) if (f.IsBurning && f.Pos.ToVec3d().Add(.5, 0, .5).DistanceTo(p) < r) return true; return false;
     }
     static readonly AccessTools.FieldRef<AiTaskBase, EntityAgent> Me = AccessTools.FieldRefAccess<AiTaskBase, EntityAgent>("entity");
-    static readonly AccessTools.FieldRef<AiTaskFleeEntity, float> Range = AccessTools.FieldRefAccess<AiTaskFleeEntity, float>("seekingRange");
-    public static float Reach(AiTaskFleeEntity t) => Range(t); public static void Reach(AiTaskFleeEntity t, float to) => Range(t) = to;
 }
 
 /// <summary>To step up a block somebody has to rise by a block first, and that takes room over the head where they are now. The game's way finding looks only at where they will be, and sends people up out of low caves through the roof. It also loses count on tilled ground, so that a terraced field is a wall to it.</summary>
