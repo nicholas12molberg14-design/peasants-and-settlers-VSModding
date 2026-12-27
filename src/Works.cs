@@ -98,7 +98,7 @@ public abstract class Work(Yard yard, string spec)
     {
         BlockPos? best = null; double bv = 1e9; for (int x = -3; x <= 3; x++) for (int z = -3; z <= 3; z++) for (int y = 1; y >= -7; y--)
         {
-            var p = c.Pos.AddCopy(x, y, z); if (x == 0 && z == 0 && c.Job != Job.Clear || !Yard.Sys.Footing.Stand(p)) continue; if (Inside(p) || hopeless(p)) break; if (this is not Pit && Yard.Ba.GetBlockEntity(p.DownCopy()) is BlockEntityMicroBlock) continue; // nobody gets up on a roof to thatch it
+            var p = c.Pos.AddCopy(x, y, z); if (x == 0 && z == 0 && c.Job != Job.Clear || !Yard.Sys.Footing.Stand(p)) continue; if (Inside(p) || hopeless(p)) break; if (Yard.Ba.GetBlockEntity(p.DownCopy()) is BlockEntityMicroBlock) continue; // nobody gets up on a roof to thatch it
             double v = p.DistanceTo(me.AsBlockPos) + 2 * Math.Sqrt(x * x + z * z) + (y < -5 ? 8 : 0) + (x == 0 && z == 0 ? 3 : 0); if (v < bv) { bv = v; best = p; } break;
         }
         return best;
