@@ -64,7 +64,7 @@ public partial class AiTaskLive : AiTaskBase
     public static bool Bites(Entity e) => e.Alive && !e.HasBehavior<EntityBehaviorBody>() && e is not EntityPlayer && e.GetBehavior<EntityBehaviorTaskAI>()?.TaskManager.AllTasks.Any(t => t is AiTaskMeleeAttack or AiTaskMeleeAttackR or AiTaskThrowAtEntity or AiTaskShootAtEntityR) == true;
     Entity[] dangers = []; int baffled; bool shut; float alight; // shut in, and at work on the way out: that isn't forgotten over a meal
     bool Beyond(BlockPos at) => Place is { } p && Places.Beyond(p, at, entity.Pos.AsBlockPos);
-    void Offer(ref Act? best, Act a) { if (a.Reach < 50 && a.Name != "fighting") foreach (var d in dangers) { double q = d.Pos.DistanceTo(a.At); if (q < 25) a.Worth *= (float)(.02 + .98 * q * q * q * q / 390625); } if (a.Reach < 50 && a.Name is not ("fighting" or Refuge_)) a.Worth /= 1 + Scars(a.At); if (abode != null && a.Reach < 50 && a.Prey == null && a.Name is not ("fighting" or Refuge_ or "going home" or "going foraging" or "exploring" or "going to the wood" or "going for reeds" or "going for clay" or "going for ore")) // those have it in already
+    void Offer(ref Act? best, Act a) { if (a.Name == "sleeping" && dangers.Any(d => Beasts.Comes(d) is > 0 and var comes && Math.Abs(d.Pos.Y - a.At.Y) < 6 && d.Pos.DistanceTo(a.At) < comes + 10)) a.Worth *= .02f; /* nobody lies down where a bear would have them up again */ if (a.Reach < 50 && a.Name != "fighting") foreach (var d in dangers) { double q = d.Pos.DistanceTo(a.At); if (q < 25) a.Worth *= (float)(.02 + .98 * q * q * q * q / 390625); } if (a.Reach < 50 && a.Name is not ("fighting" or Refuge_)) a.Worth /= 1 + Scars(a.At); if (abode != null && a.Reach < 50 && a.Prey == null && a.Name is not ("fighting" or Refuge_ or "going home" or "going foraging" or "exploring" or "going to the wood" or "going for reeds" or "going for clay" or "going for ore")) // those have it in already
         {
             // wherever it takes them, they have to get home from there, and two or three jobs share one way back
             float further = Trip(a.At) - (float)abode.DistanceTo(entity.Pos.XYZ) / BlocksPerSecond - Walk(a.At), t = Walk(a.At) + Math.Min(a.Seconds, 30) + 12; a.Worth *= t / (t + Math.Max(-.5f * t, .5f * further));
@@ -97,6 +97,16 @@ public partial class AiTaskLive : AiTaskBase
         Vec3d? hearth = body.Hearth is { } hp && hp.DistanceTo(here.AsBlockPos) < 150 && (ba.GetBlockEntity(hp) is BlockEntityFirepit { } hf ? hf.IsBurning || Lasts(hp, Rain(here)) > .3f : ba.GetChunkAtBlockPos(hp) == null) ? hp.ToVec3d().Add(.5, 0, .5) : null;
 
         dangers = world.GetEntitiesAround(here, 32, 12, Bites); Array.Clear(want); var place = Place; abode = place != null ? place.Centre.ToVec3d().Add(.5, 0, .5) : null; Remember(place); if (place != null && place.Works.Count > 0 && body.Home != null) hearth = place.Centre.ToVec3d().Add(.5, 0, .5); Fight(ref best, here); if (Refuge() is { } safe) Offer(ref best, new(Refuge_, safe.DistanceTo(here) > 5 ? 1e4f : 55 /* they drop everything for it, so nothing may win over it */, safe, 3.5f, 3, "look", null));
+        // with something fierce about, night is no time to stay: off to where it isn't, on the side of home if it can be helped
+        if (dark > .3f && !shut && dangers.FirstOrDefault(d => Beasts.Comes(d) is > 0 and var comes && Math.Abs(d.Pos.Y - here.Y) < 6 && d.Pos.DistanceTo(here) < comes + 10) is { } fierce)
+        {
+            Vec3d? off = null; double bv = -1e9; for (int i = 0; i < 16; i++)
+            {
+                double a = i * Math.PI / 8, r = 18 + world.Rand.NextDouble() * 8; var q = new BlockPos((int)(here.X + Math.Cos(a) * r), 0, (int)(here.Z + Math.Sin(a) * r), entity.Pos.Dimension); if (ba.GetMapChunkAtBlockPos(q) == null) continue; q.Y = Places.Yard.Ground(q.X, q.Z, q.dimension) + 1; if (!Footing.Stand(q) || Hopeless(q)) continue;
+                double v = Math.Min(30, fierce.Pos.DistanceTo(q.ToVec3d())) - (abode != null ? .4 * abode.DistanceTo(q.ToVec3d()) : 0); if (v > bv) { bv = v; off = q.ToVec3d().Add(.5, 0, .5); }
+            }
+            if (off != null) Offer(ref best, new("moving off", 40 / Math.Max(.05f, (float)Math.Pow(Math.Min(25, fierce.Pos.DistanceTo(off)) / 25, 4)), off, 3, .5f, "", null));
+        }
         // under a low eave, with a bank all round: bend down and come out from under it
         if (baffled >= 3 && Footing.Duck(here, entity.Pos.Dimension) is { } clear) { entity.Pos.SetPos(clear.ToVec3d().Add(.5, .01, .5)); entity.Pos.Motion.Set(0, 0, 0); baffled = 0; here = entity.Pos.XYZ; }
         // shut in: get to work on the way out
@@ -140,7 +150,7 @@ public partial class AiTaskLive : AiTaskBase
         }
         else if (place == null && body.Hearth == null && Settling.Bound(entity.EntityId, here.AsBlockPos) is { } bound && !Hopeless(bound) && here.DistanceTo(bound.ToVec3d()) > 9) Offer(ref best, new("going to settle", 45, bound.ToVec3d().Add(.5, 0, .5), 6, .5f, "look", null) { Search = 14000 });
         else if (fuel >= 90 && needFire && HearthSpot(here) is { } pit) Offer(ref best, new("building a fire", 26 * chill, pit.ToVec3d().Add(.5, 0, .5), 2.2f, 6, "work", () => MakePit(pit), pit));
-        if (body.Tired > .3f) Offer(ref best, new("sleeping", Sleepy(dark) * (body.Warmth > .4f ? .8f : .3f) * (dangers.Any(d => Beasts.Comes(d) is > 0 and var comes && d.Pos.DistanceTo(here) < comes + 14) ? .02f : 1) /* nobody lies down where a bear would have them up again */, here, 99, 600, "sleep", null) { Until = Woken });
+        if (body.Tired > .3f) Offer(ref best, new("sleeping", Sleepy(dark) * (body.Warmth > .4f ? .8f : .3f), here, 99, 600, "sleep", null) { Until = Woken });
 
         // ---- the place they sleep: what would keep the most weather out, against the work of putting it up
         int sticks = Pack.Where(s => s.Itemstack.Collectible.Code.Path == "stick").Sum(s => s.StackSize), straw = Pack.Where(s => Craft.Straw(s.Itemstack.Collectible.Code.Path)).Sum(s => s.StackSize); float stickWorth = 0, strawWorth = 0;
