@@ -16,6 +16,12 @@ They eat what the land has. A knife gets the roots of reeds, wild crops are anyo
 
 They plant. Each person asks what one more plant would feed them from now on: less for being a long way off, nothing if the cold would get it first, and little to somebody who is starving today. So wild food comes first and fields grow when there is a little to spare. How long things take, how much they give and what kills them is read from the game's own crops and bushes. A knife takes a cutting from a wild bush, a hoe turns the ground, and the ground is chosen by how wet, rich and near it is, and by what is already growing next to it. Nobody draws a field. Grain can be eaten or sown, by the same person's choice. What a player planted is the player's.
 
+Where three or more settle round one fire, somewhere begins. Every other evening they sit down together, and each speaks from what they have been through: cold nights, an empty belly, a fright. What would do them all the most good for the work it takes is what they set about: a hut, a granary, a silo, a hall, a stone pit, a wall. There is no list of stages. People who were attacked want stone, and people with grain in the ground want somewhere dry to put it. Each building is one shape worked out from its size, the rain and the rock underfoot, framed first and then thatched, daubed or laid in stone, and cut into chiselled blocks. What is done is read from the world, so whatever knocks a piece out makes work again.
+
+A granary with its door shut is a cellar to the game, and food keeps about three and a half times as long in it. A stone pit gives stone for work without eating up the hill. The wall follows the ground round everything they have, the side they were attacked from goes up first, and it is left open where feet have worn a path. People who are fit and armed stand up to a drifter together, and after a bad night somebody stays up to watch.
+
+Trees are planted again where they were felled, so a wood comes to be theirs. Days spent there teach people to see a thing sooner and to be noticed later. A place that is fed, has beds to spare and is not in trouble draws newcomers. They start a good way off, out of any player's sight, and walk in by the way others came, and feet wear that way into a path.
+
 Nobody follows a schedule. Whenever someone is free they compare everything in reach by what it would do for them against the time it takes, and do the best of it. What a block is good for is read from its own drops, food value and burning properties, so blocks from other mods count too.
 
 | File | What it holds |
@@ -28,6 +34,11 @@ Nobody follows a schedule. Whenever someone is free they compare everything in r
 | `src/Footing.cs` | Where people can get to and back from, and the way out for those who are shut in |
 | `src/AiTaskWary.cs` | Running from what bites, unless a fire is burning close by |
 | `src/Fields.cs` | What can be planted, what it would give, and where it would do best |
+| `src/Places.cs` | Where people have settled, what they decide together, newcomers and worn paths |
+| `src/Works.cs` | What is being built and what is still to do: houses, the wall, the stone pit |
+| `src/House.cs` | The one shape that huts, granaries, silos and halls all are |
+| `src/AiTaskLive.Village.cs` | Working on what was settled, storing food, talking, standing guard, planting trees |
+| `src/Woodcraft.cs` | Being noticed later and seeing sooner, learned among trees |
 | `src/EntityBehaviorPack.cs` | What a person can carry |
 | `src/Game.cs` | Animals as food: what is on them, how near they let people come, and throwing |
 | `src/Carving.cs` | The crafts, and the carving they fill in |
@@ -46,9 +57,13 @@ Put the zip from `build/` in your `Mods` folder. In a world, with creative right
 
 - `/folk arrive 7` makes seven people turn up around you
 - `/folk list` says how each of them is doing
+- `/folk place` says how the place you stand in is doing
+- `/folk raise hut` puts a finished building up near you to look at. It also knows `granary`, `silo`, `hall`, `pit` and, once there is a pit, `wall`
 
 ## Test it
 
 `VINTAGE_STORY=<server folder> sh tests/ingame/run.sh [seed] [port]` starts a real server, puts seven people in a wild spot and writes down what happens every minute. `FOLK_MINUTES`, `FOLK_HOUR` and `FOLK_DAY` set how long and when. Two real minutes are one game hour. `FOLK_GAME` takes a list of animals to put nearby, and gives everyone a spear and a knife, to watch the hunting by itself. `FOLK_SKIP` lets that many days pass at once half way through, to see what was planted ripen. `FOLK_PUT=x,y,z` sets the people down in a spot of your choice, such as a hole, and `FOLK_CLIMB=x,y,z` works out alone how much earth has to be moved to get out of it.
+
+More for long runs: `FOLK_PEOPLE` sets how many, `FOLK_STOCK=1` gives them full packs, `FOLK_RAID=n` sends n drifters every night, `FOLK_LEAP=n` lets n days go by every night so that a season fits in a few days of watching, `FOLK_WILD=0` stops the trickle of animals that stands in for the ones the game keeps putting near a player, `FOLK_RESUME=1` carries on with a saved world, and `FOLK_SHOW=<file>` puts one of every building up and says whether the game takes the stores for closed rooms.
 
 Never commit game files or DLLs here.

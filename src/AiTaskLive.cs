@@ -398,9 +398,15 @@ public partial class AiTaskLive : AiTaskBase
     bool Close(float slack = 0) { double dx = entity.Pos.X - act!.At.X, dz = entity.Pos.Z - act.At.Z, dy = entity.Pos.Y - act.At.Y; return Math.Sqrt(dx * dx + dz * dz) < act.Reach + slack && (act.Reach > 50 || Math.Abs(dy) < 4); }
     void Arrive() { there = true; clock = 0; pathTraverser.Stop(); Play(act!.Anim); body.Asleep = act.Name == "sleeping"; if (act.Anim is "sit" or "sleep" && Around.Fires(entity.Pos.XYZ, 6, entity.Pos.Dimension).FirstOrDefault(f => f.IsBurning) is { } warm) { body.Hearth = warm.Pos.Copy(); body.Bed = entity.Pos.AsBlockPos; body.Resting = true; } else if (act.Name == "sleeping" && act.Reach < 50) { body.Bed = entity.Pos.AsBlockPos; body.Resting = true; } if (act.Reach < 50) entity.ServerControls.StopAllMovement(); if (act.Take != null || act.Prey != null || act.Anim == "sit") { var f = act.Anim == "sit" && Around.Fires(entity.Pos.XYZ, 6, entity.Pos.Dimension).FirstOrDefault() is { } b ? b.Pos.ToVec3d().Add(.5, 0, .5) : act.At; entity.Pos.Yaw = (float)Math.Atan2(f.X - entity.Pos.X, f.Z - entity.Pos.Z); } }
     void Play(string anim) { if (playing == anim) return; if (playing != null) entity.AnimManager.StopAnimation(playing); playing = anim; if (anim.Length > 0) entity.AnimManager.StartAnimation(anim); }
+    /// <summary>Feet in the fire: out of it on the nearest side, whatever they were about.</summary>
+    void Scorched()
+    {
+        var p = entity.Pos.AsBlockPos; if (world.BlockAccessor.GetBlock(p) is not BlockFirepit || world.BlockAccessor.GetBlockEntity(p) is not BlockEntityFirepit { IsBurning: true }) return; double x = entity.Pos.X - p.X - .5, z = entity.Pos.Z - p.Z - .5;
+        var way = BlockFacing.HORIZONTALS.Where(f => Standable(world.BlockAccessor, p.AddCopy(f))).OrderByDescending(f => f.Normalf.X * x + f.Normalf.Z * z).FirstOrDefault(); if (way != null) entity.Pos.Motion.Add(way.Normalf.X * .05, 0, way.Normalf.Z * .05);
+    }
     public override bool ContinueExecute(float dt)
     {
-        clock += dt; if (act == null) return false; FirstStep(); if ((wary += dt) > .6f) { wary = 0; if (act.Name != "fighting" && body.Doing != "sleeping" && world.GetEntitiesAround(entity.Pos.XYZ, 16, 8, Bites).Length > 0 && Bold() && world.GetEntitiesAround(entity.Pos.XYZ, 16, 8, Bites).Any(e => e.Code.Path.StartsWith("drifter") || Hunts(e))) { End("broken off to fight"); return false; } }
+        clock += dt; if (act == null) return false; Scorched(); FirstStep(); if ((wary += dt) > .6f) { wary = 0; if (act.Name != "fighting" && body.Doing != "sleeping" && world.GetEntitiesAround(entity.Pos.XYZ, 16, 8, Bites).Length > 0 && Bold() && world.GetEntitiesAround(entity.Pos.XYZ, 16, 8, Bites).Any(e => e.Code.Path.StartsWith("drifter") || Hunts(e))) { End("broken off to fight"); return false; } }
         if (!there && act.Prey is { } prey)
         {
             var now = prey.Pos.XYZ; if (!prey.Alive || prey.FeetInLiquid || now.DistanceTo(entity.Pos.XYZ) > 40) { End(prey.Alive ? "got away" : "somebody was quicker"); return false; }
@@ -415,5 +421,6 @@ public partial class AiTaskLive : AiTaskBase
     static BlockPos Ground(BlockPos p) => new(p.X >> 2, p.Y >> 2, p.Z >> 2, p.dimension + 100);
     bool Hopeless(BlockPos p) => Math.Abs(p.Y - entity.Pos.Y) >= 5 && Around.Sheer(p) || hopeless.TryGetValue(p, out long t) && t > world.ElapsedMilliseconds || hopeless.TryGetValue(Ground(p), out t) && t > world.ElapsedMilliseconds;
     void Give() { if (act == null) return; if (act.Name is "digging out" or "piling up steps" or "jumping down") { hopeless[act.At.AsBlockPos] = world.ElapsedMilliseconds + 3000; return; } if (why == "no way there" && Math.Abs(act.At.Y - entity.Pos.Y) >= 5) Around.Beaten(act.At.AsBlockPos); if (why == "no way there" && act.Take != null) hopeless[Ground(act.At.AsBlockPos)] = world.ElapsedMilliseconds + 90000; hopeless[act.At.AsBlockPos] = world.ElapsedMilliseconds + (act.Take != null ? 240000 : 20000); if (hopeless.Count > 200) foreach (var k in hopeless.Where(h => h.Value < world.ElapsedMilliseconds).Select(h => h.Key).ToList()) hopeless.Remove(k); }
-    public override void FinishExecute(bool cancelled) { if (cancelled && act != null) End("broken off"); base.FinishExecute(cancelled); stage++; body.Asleep = body.Resting = false; pathTraverser.Stop(); Play(""); playing = null; }
+    // chased off: that is no place to go back to for a while
+    public override void FinishExecute(bool cancelled) { if (cancelled && act != null) { if (act.Take != null) hopeless[act.Take] = hopeless[Ground(act.At.AsBlockPos)] = world.ElapsedMilliseconds + 240000; End("broken off"); } base.FinishExecute(cancelled); stage++; body.Asleep = body.Resting = false; pathTraverser.Stop(); Play(""); playing = null; }
 }

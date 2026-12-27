@@ -27,7 +27,13 @@ public static class Woodcraft
     static void After(AiTaskBase __instance, Entity __0, double __1, ref bool __result)
     {
         if (!__result || __instance is AiTaskWary || __0 is EntityPlayer || __0.GetBehavior<EntityBehaviorBody>() is not { } b || Me(__instance) is not { } me || me.HasBehavior<EntityBehaviorBody>()) return;
-        if (me.Pos.DistanceTo(__0.Pos) > Math.Max(2.5, __1 * Noticed(b))) __result = false;
+        if (me.Pos.DistanceTo(__0.Pos) > Math.Max(2.5, __1 * Noticed(b)) || Dreads(me, __0)) __result = false;
+    }
+    /// <summary>A beast won't come in to a burning fire after somebody, and the stronger it is the nearer it dares. What has no blood in it minds no fire.</summary>
+    static bool Dreads(EntityAgent beast, Entity at)
+    {
+        if (HearthfolkSystem.Of(at.World) is not { } sys || sys.Game.Of(beast) == null) return false; float r = 8 * Math.Min(1, 14 / Math.Max(1, beast.GetBehavior<EntityBehaviorHealth>()?.MaxHealth ?? 14)); var p = at.Pos.XYZ;
+        foreach (var f in sys.Around.Fires(p, 8, at.Pos.Dimension)) if (f.IsBurning && f.Pos.ToVec3d().Add(.5, 0, .5).DistanceTo(p) < r) return true; return false;
     }
     static readonly AccessTools.FieldRef<AiTaskBase, EntityAgent> Me = AccessTools.FieldRefAccess<AiTaskBase, EntityAgent>("entity");
     static readonly AccessTools.FieldRef<AiTaskFleeEntity, float> Range = AccessTools.FieldRefAccess<AiTaskFleeEntity, float>("seekingRange");
