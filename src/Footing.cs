@@ -1,0 +1,142 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Vintagestory.API.Common;
+using Vintagestory.API.Common.Entities;
+using Vintagestory.API.MathTools;
+
+namespace Hearthfolk;
+
+/// <summary>
+/// Where a person on foot can get to, and get back from. People step up one block and drop up to four, so a drop can be a way in with no way out.
+/// Ground that is shut in like that is a pocket. It has a size, and people don't go from more ground to less of it.
+/// Those who are in one anyway find the way out that moves the least earth, by cutting and by piling up steps.
+/// </summary>
+public class Footing(ICoreAPI api)
+{
+    const int Roomy = 400, Drop = 4, Leap = 9; // a leap is a drop that costs some health, and only for those with no better way
+    IBlockAccessor Ba => api.World.BlockAccessor;
+    readonly Dictionary<BlockPos, (long until, HashSet<BlockPos>? cells)> known = [];
+
+    static bool Boxed(Cuboidf[]? b, float over) => b != null && b.Any(c => c.Y2 >= over);
+    bool Open(BlockPos p) => Ba.GetBlock(p, BlockLayersAccess.Fluid).Id == 0 && !Boxed(Ba.GetBlock(p).GetCollisionBoxes(Ba, p), .2f);
+    bool Floor(BlockPos p) { if (Ba.GetBlock(p, BlockLayersAccess.Fluid).IsLiquid()) return true; var b = Ba.GetBlock(p).GetCollisionBoxes(Ba, p); return Boxed(b, .2f) && !Boxed(b, 1.05f); }
+    /// <summary>Somewhere to stand, or water to swim on.</summary>
+    public bool Stand(BlockPos p) => Open(p) && Open(p.UpCopy()) && Floor(p.DownCopy());
+
+    IEnumerable<BlockPos> Steps(BlockPos c)
+    {
+        bool head = Open(c.UpCopy(2)); foreach (var f in BlockFacing.HORIZONTALS)
+        {
+            var n = c.AddCopy(f); if (head && Stand(n.UpCopy())) { yield return n.UpCopy(); continue; }
+            if (!Open(n) || !Open(n.UpCopy())) continue; for (int k = 0; k <= Drop; k++, n = n.DownCopy()) { if (!Open(n)) break; if (Floor(n.DownCopy())) { yield return n; break; } }
+        }
+    }
+    /// <summary>Everywhere that can be walked to from here, if that is so little that whoever is there is shut in. Null where there is room.</summary>
+    public HashSet<BlockPos>? Pocket(BlockPos from)
+    {
+        long now = api.World.ElapsedMilliseconds; if (known.TryGetValue(from, out var k) && k.until > now) return k.cells;
+        if (known.Count > 400) foreach (var old in known.Where(x => x.Value.until <= now).Select(x => x.Key).ToList()) known.Remove(old);
+        HashSet<BlockPos>? cells = [from.Copy()]; var open = new Queue<BlockPos>(); open.Enqueue(from.Copy());
+        while (open.Count > 0 && cells != null) foreach (var n in Steps(open.Dequeue())) if (cells.Add(n)) { if (cells.Count >= Roomy || Ba.GetChunkAtBlockPos(n) == null) { cells = null; break; } open.Enqueue(n); }
+        known[from.Copy()] = (now + 20000, cells); return cells;
+    }
+    /// <summary>The spot somebody is standing on, which on a slab or a field is inside the block.</summary>
+    BlockPos? Spot(BlockPos p) { for (int y = 1; y >= -2; y--) if (Stand(p.UpCopy(y))) return p.UpCopy(y); return null; }
+    /// <summary>The same for somebody who may be on the edge of a block, over the one beside it.</summary>
+    BlockPos? Foot(BlockPos p) => Spot(p) ?? BlockFacing.HORIZONTALS.Select(f => Spot(p.AddCopy(f))).FirstOrDefault(q => q != null);
+
+    /// <summary>Some spot one step away.</summary>
+    public BlockPos? Beside(BlockPos me, Random by) => Foot(me) is { } at ? Steps(at).Where(n => n.Y >= at.Y - 1).OrderBy(_ => by.Next()).FirstOrDefault() : null;
+
+    /// <summary>The step between a spot and one two steps on. Null if they are closer than that, or nothing joins them.</summary>
+    public BlockPos? Between(BlockPos me, BlockPos on)
+    {
+        static int Far(BlockPos a, BlockPos b) => Math.Max(Math.Abs(a.X - b.X), Math.Abs(a.Z - b.Z)); if (Foot(me) is not { } at || Far(at, on) != 2) return null; var near = Steps(at).ToList();
+        return near.Concat(near.SelectMany(Steps).Where(n => Far(n, at) == 1)).FirstOrDefault(n => Far(n, on) == 1 && on.Y - n.Y is <= 1 and >= -Drop);
+    }
+
+    /// <summary>Would going there leave them shut in with less ground than they have now?</summary>
+    public bool Trap(BlockPos me, BlockPos at)
+    {
+        HashSet<BlockPos>? there = null; for (int d = 0; d <= 2; d++) for (int x = -d; x <= d; x++) for (int z = -d; z <= d; z++)
+        {
+            if (Math.Max(Math.Abs(x), Math.Abs(z)) != d || Spot(at.AddCopy(x, 0, z)) is not { } f) continue;
+            if (there?.Contains(f) == true) continue; if (Pocket(f) is not { } p || p.Contains(me)) return false; if (there == null || p.Count > there.Count) there = p;
+        }
+        return there != null && Foot(me) is { } mine && !there.Contains(mine) && (Pocket(mine) is not { } here || here.Count > there.Count);
+    }
+
+    static IEnumerable<BlockPos> Beside(BlockPos c, HashSet<BlockPos> cells) { foreach (var f in BlockFacing.HORIZONTALS) for (int y = Drop; y >= -Drop; y--) { var n = c.AddCopy(f).Up(y); if (cells.Contains(n)) yield return n; } }
+
+    /// <summary>One piece of work on the way out: earth to cut away, a spot to put earth, or a drop that hurts, from where to jump.</summary>
+    public readonly record struct Piece(BlockPos At, bool Cut, BlockPos? Jump = null);
+    public string Looked = "";
+    (long until, HashSet<BlockPos> cells, List<Piece> work, HashSet<(int, int)> columns)? plan;
+    /// <summary>
+    /// The way out of a pocket that takes the least earth moved. A step up costs the earth it stands on, soft ground in the way costs the digging, rock can't be passed.
+    /// So steep holes get a stair, soft banks get a cut, and a ledge half way up gets used. Everyone in there works on the same way out.
+    /// </summary>
+    (HashSet<BlockPos> cells, List<Piece> work, HashSet<(int, int)> columns)? Out(BlockPos at, HashSet<BlockPos> cells, System.Func<BlockPos, bool> soft, bool pile)
+    {
+        if (plan is { } old && old.until > api.World.ElapsedMilliseconds && old.cells.Contains(at)) return (old.cells, old.work, old.columns);
+        var kind = new Dictionary<BlockPos, int>(); int Kind(BlockPos p) { if (!kind.TryGetValue(p, out int k)) kind[p.Copy()] = k = Open(p) ? 0 : soft(p) ? 1 : 2; return k; }
+        var best = cells.ToDictionary(c => c, _ => 0f); var from = new Dictionary<BlockPos, (BlockPos c, List<Piece> work)>(); var open = new PriorityQueue<BlockPos, float>(); foreach (var c in cells) open.Enqueue(c, 0); BlockPos? goal = null; var done = new HashSet<BlockPos>();
+        while (goal == null && open.Count > 0 && done.Count < 20000)
+        {
+            var c = open.Dequeue(); if (!done.Add(c)) continue; if (!cells.Contains(c) && Stand(c) && Pocket(c) == null) { goal = c; break; }
+            foreach (var f in BlockFacing.HORIZONTALS) for (int y = c.Y + 1; y >= c.Y - Leap; y--)
+            {
+                var n = c.AddCopy(f); n.Y = y; var work = new List<Piece>(); int k = 0, top = Math.Max(y, c.Y) + 1; bool shut = false; if (Math.Abs(n.X - at.X) > 14 || Math.Abs(n.Z - at.Z) > 14) break;
+                if (y > c.Y) { k = Kind(c.UpCopy(2)); if (k == 2) continue; if (k == 1) work.Add(new(c.UpCopy(2), true)); }
+                for (int h = top; h >= y && !shut; h--) { var q = n.UpCopy(h - y); k = Kind(q); if (k == 2) shut = true; if (k == 1) work.Add(new(q, true)); }
+                if (shut) { if (y <= c.Y) break; continue; }
+                float cost = best[c] + .02f + work.Count; var under = n.DownCopy(); if (y < c.Y - Drop) { cost += 3 * (c.Y - y - Drop); work.Add(new(n.Copy(), false, c)); } if (!Floor(under))
+                {
+                    if (y < c.Y || !pile || Kind(under) != 0) continue; var fill = new List<Piece>(); int side = y - c.Y + 1; while (fill.Count < side && !Floor(under) && Kind(under) == 0) { fill.Add(new(under, false)); under = under.DownCopy(); } // earth holds to the block beside it, so no more is needed than reaches down to the ground they come from
+                    if (fill.Count < side && !Floor(under)) continue; fill.Reverse(); work.AddRange(fill); cost += 1.5f * fill.Count;
+                }
+                if (best.TryGetValue(n, out float was) && was <= cost) continue; best[n] = cost; from[n] = (c, work); open.Enqueue(n, cost);
+            }
+        }
+        Looked = $"{done.Count} looked at, highest {done.Max(d => d.Y)}, cost {done.Max(d => best[d]):0.0}, goal {goal}, from {cells.Count} spots"; if (goal == null) return null; var all = new List<Piece>(); var columns = new HashSet<(int, int)>(); for (var c = goal; from.TryGetValue(c, out var step); c = step.c) { all.InsertRange(0, step.work); columns.Add((c.X, c.Z)); columns.Add((step.c.X, step.c.Z)); }
+        plan = (api.World.ElapsedMilliseconds + 15000, cells, all, columns); return (cells, all, columns);
+    }
+    /// <summary>For somebody who is shut in: what to do next, where to stand for it, and the earth to use if any is needed.</summary>
+    public (Piece work, BlockPos? earth, BlockPos stand)? Next(BlockPos me, System.Func<BlockPos, bool> soft, System.Func<BlockPos, bool> clear)
+    {
+        if (Try(me, soft, clear, true) is { } done) return done; if (plan is not { } p || !p.work.Any(w => !w.Cut && w.Jump == null) || !p.work.All(w => clear(w.At))) return null;
+        plan = null; return Try(me, soft, clear, false); // no earth to be had, so the way out has to do without
+    }
+    (Piece work, BlockPos? earth, BlockPos stand)? Try(BlockPos me, System.Func<BlockPos, bool> soft, System.Func<BlockPos, bool> clear, bool pile)
+    {
+        if (Foot(me) is not { } at || Pocket(at) is not { } cells || Out(at, cells, soft, pile) is not var (_, work, columns)) return null; int floor = cells.Select(c => c.Y).OrderBy(y => y).ElementAt(cells.Count / 2);
+        BlockPos? By(BlockPos p) => cells.Where(c => c.DistanceTo(p) < 4 && (c.X != p.X || c.Z != p.Z)).OrderBy(c => c.DistanceTo(at)).FirstOrDefault();
+        var cuts = work.Where(w => w.Cut).Select(w => w.At).ToHashSet(); foreach (var w in work)
+        {
+            if (w.Jump is { } edge) { if (!cells.Contains(edge)) return null; return (w, null, edge); } if (!clear(w.At) || By(w.At) is not { } stand) continue; if (w.Cut) { if (soft(w.At) && Open(w.At.UpCopy())) return (w, null, stand); continue; }
+            if (!Open(w.At) || !Floor(w.At.DownCopy()) && !BlockFacing.HORIZONTALS.Any(f => Ba.GetBlock(w.At.AddCopy(f)).SideSolid[f.Opposite.Index])) continue; BlockPos? best = null; double least = 1e9;
+            for (int x = -4; x <= 4; x++) for (int z = -4; z <= 4; z++) for (int y = -4; y <= 4; y++)
+            {
+                var s = w.At.AddCopy(x, y, z); if (x == 0 && z == 0 || x * x + y * y + z * z > 20 || !soft(s) || !Open(s.UpCopy())) continue; var top = s.UpCopy(); double v = w.At.DistanceTo(s) * .1; if (cuts.Contains(s)) v -= 10;
+                else if (columns.Contains((s.X, s.Z))) continue;
+                else if (cells.Contains(top)) { if (!clear(top) || Beside(top, cells).Any(n => n.Y == top.Y + 1 && !Beside(n, cells).Any(m => !m.Equals(top) && m.Y >= n.Y - 1))) continue; v += 5 + 3 * Math.Abs(top.Y - floor); }
+                else if (!BlockFacing.HORIZONTALS.Any(f => Open(s.AddCopy(f)))) continue;
+                if (v < least) { least = v; best = s; }
+            }
+            if (best != null) return (w, best, stand);
+        }
+        return null;
+    }
+    /// <summary>For the test: the work that is left.</summary>
+    public string Tell(Vec3d o) => plan is not { } p ? Looked : Looked + ", left: " + string.Join(" ", p.work.Select(w => $"{(w.Jump != null ? "jump" : w.Cut ? "cut" : "pile")} {w.At.X - o.X:0},{w.At.Y - o.Y:0},{w.At.Z - o.Z:0}"));
+    public bool ShutIn(BlockPos me) => Foot(me) is { } at && Pocket(at) != null;
+    void Cut(BlockPos p) { var up = p.UpCopy(); if (Ba.GetBlock(up).Id != 0 && Open(up)) Ba.BreakBlock(up, null); Ba.SetBlock(0, p); Ba.TriggerNeighbourBlockUpdate(p); }
+    /// <summary>Anybody standing where the earth goes ends up on top of it.</summary>
+    public void Do(Piece w, BlockPos? earth)
+    {
+        var from = earth ?? w.At; var b = Ba.GetBlock(from); Cut(from); if (earth != null) { if (Ba.GetBlock(w.At).Id != 0) Ba.BreakBlock(w.At, null); Ba.SetBlock(b.Id, w.At); foreach (var e in api.World.GetEntitiesAround(w.At.ToVec3d().Add(.5, 0, .5), 1.5f, 1.5f, e => e is EntityAgent && e.Pos.AsBlockPos.Equals(w.At))) e.Pos.Y = w.At.Y + 1.01; }
+        api.World.PlaySoundAt(b.Sounds?.Place.Location, w.At.X + .5, w.At.Y + .5, w.At.Z + .5); Forget();
+    }
+    public void Forget() { known.Clear(); plan = null; }
+}

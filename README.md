@@ -25,6 +25,8 @@ Nobody follows a schedule. Whenever someone is free they compare everything in r
 | `src/Shelter.cs` | Where the weather gets in, and which piece of work would stop the most of it |
 | `src/Hood.cs` | The shape of a shelter, from the people, the wind and the wet |
 | `src/Tools.cs` | Which tools can be made from a stone and a stick |
+| `src/Footing.cs` | Where people can get to and back from, and the way out for those who are shut in |
+| `src/AiTaskWary.cs` | Running from what bites, unless a fire is burning close by |
 | `src/Fields.cs` | What can be planted, what it would give, and where it would do best |
 | `src/EntityBehaviorPack.cs` | What a person can carry |
 | `src/Game.cs` | Animals as food: what is on them, how near they let people come, and throwing |
@@ -47,6 +49,6 @@ Put the zip from `build/` in your `Mods` folder. In a world, with creative right
 
 ## Test it
 
-`VINTAGE_STORY=<server folder> sh tests/ingame/run.sh [seed] [port]` starts a real server, puts seven people in a wild spot and writes down what happens every minute. `FOLK_MINUTES`, `FOLK_HOUR` and `FOLK_DAY` set how long and when. Two real minutes are one game hour. `FOLK_GAME` takes a list of animals to put nearby, and gives everyone a spear and a knife, to watch the hunting by itself. `FOLK_SKIP` lets that many days pass at once half way through, to see what was planted ripen.
+`VINTAGE_STORY=<server folder> sh tests/ingame/run.sh [seed] [port]` starts a real server, puts seven people in a wild spot and writes down what happens every minute. `FOLK_MINUTES`, `FOLK_HOUR` and `FOLK_DAY` set how long and when. Two real minutes are one game hour. `FOLK_GAME` takes a list of animals to put nearby, and gives everyone a spear and a knife, to watch the hunting by itself. `FOLK_SKIP` lets that many days pass at once half way through, to see what was planted ripen. `FOLK_PUT=x,y,z` sets the people down in a spot of your choice, such as a hole, and `FOLK_CLIMB=x,y,z` works out alone how much earth has to be moved to get out of it.
 
 Never commit game files or DLLs here.

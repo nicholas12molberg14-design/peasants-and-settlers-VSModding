@@ -13,13 +13,13 @@ public class HearthfolkSystem : ModSystem
 {
     /// <summary>The mod id. Asset files have to spell it out too; tools/rename.sh changes every one of them together.</summary>
     public const string Id = "hearthfolk";
-    ICoreServerAPI? sapi; public Surroundings Around = null!; public Shelter Shelter = null!; public Tools Tools = null!; public Game Game = null!; public Fields Fields = null!;
+    ICoreServerAPI? sapi; public Surroundings Around = null!; public Shelter Shelter = null!; public Tools Tools = null!; public Game Game = null!; public Fields Fields = null!; public Footing Footing = null!;
     public static HearthfolkSystem? Of(IWorldAccessor w) => w.Side == EnumAppSide.Server ? w.Api.ModLoader.GetModSystem<HearthfolkSystem>() : null;
     public override void Start(ICoreAPI api) { api.RegisterEntityBehaviorClass(EntityBehaviorBody.Code, typeof(EntityBehaviorBody)); api.RegisterEntityBehaviorClass(EntityBehaviorPack.Code, typeof(EntityBehaviorPack)); if (api.Side == EnumAppSide.Server) { AiTaskRegistry.Register<AiTaskLive>(Id + ".live"); AiTaskRegistry.Register<AiTaskWary>(Id + ".wary"); } }
     public override void AssetsFinalize(ICoreAPI api) { if (api.Side == EnumAppSide.Server) Game.Frighten(api, "peasant-*"); }
     public override void StartServerSide(ICoreServerAPI api)
     {
-        sapi = api; Fields = new(api); api.Event.SaveGameLoaded += Fields.Load; api.Event.GameWorldSave += Fields.Save; Around = new(api, Tools = new(api), Fields); Shelter = new(api); Game = new(api); api.Event.SaveGameLoaded += Shelter.Load; api.Event.GameWorldSave += Shelter.Save; var p = api.ChatCommands.Parsers;
+        sapi = api; Footing = new(api); Fields = new(api); api.Event.SaveGameLoaded += Fields.Load; api.Event.GameWorldSave += Fields.Save; Around = new(api, Tools = new(api), Fields); Shelter = new(api); Game = new(api); api.Event.SaveGameLoaded += Shelter.Load; api.Event.GameWorldSave += Shelter.Save; var p = api.ChatCommands.Parsers;
         api.ChatCommands.Create("folk").WithDescription("Hearthfolk: a group of people to watch").RequiresPrivilege(Privilege.gamemode).RequiresPlayer()
             .BeginSubCommand("arrive").WithDescription("A few people turn up around you with nothing").WithArgs(p.OptionalInt("how many", 7)).HandleWith(a => { var at = a.Caller.Pos; int n = Arrive(at, Math.Clamp((int)a[0], 1, 30), a.Caller.Entity.Pos.Dimension).Count; return TextCommandResult.Success($"{n} people have turned up."); }).EndSubCommand()
             .BeginSubCommand("list").WithDescription("How everyone near you is").HandleWith(a => TextCommandResult.Success(string.Join("\n", Near(a.Caller.Pos, 100).Select(Tell).DefaultIfEmpty("Nobody nearby.")))).EndSubCommand();

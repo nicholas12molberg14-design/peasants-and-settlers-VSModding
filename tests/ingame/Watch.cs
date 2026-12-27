@@ -23,10 +23,36 @@ public class Watch : ModSystem
             api.WorldManager.LoadChunkColumnPriority(cx - 3, cz - 3, cx + 3, cz + 3, new ChunkLoadOptions { KeepLoaded = true, OnLoaded = () => api.Event.RegisterCallback(_ => Begin(sp), 3000) });
         });
     }
+    /// <summary>FOLK_PUT=x,y,z sets them down there instead, such as in a hole. FOLK_SLICE=x,y,z looks into a kept world at that place and writes down what the ground is made of, one level at a time.</summary>
+    void Slice(BlockPos sp, int[] o)
+    {
+        var ba = api.World.BlockAccessor; var seen = new Dictionary<string, char>(); for (int y = o[1] + 8; y >= o[1] - 4; y--)
+        {
+            Say($"level {y}"); for (int z = -8; z <= 8; z++)
+            {
+                var row = new System.Text.StringBuilder("  "); for (int x = -12; x <= 12; x++) { var b = ba.GetBlock(sp.AddCopy(o[0] + x, o[1] + 0, o[2] + z).Add(0, y - o[1], 0)); string n = b.Code.Path; if (!seen.ContainsKey(n)) seen[n] = b.Id == 0 ? '.' : b.IsLiquid() ? '~' : (char)('A' + seen.Count); row.Append(seen[n]); }
+                Say(row.ToString());
+            }
+        }
+        foreach (var (n, c) in seen) Say($"{c} = {n}");
+    }
+    /// <summary>FOLK_CLIMB=x,y,z works out alone, with nobody there, how much earth has to be moved to get out of a hole.</summary>
+    void Climb(BlockPos me)
+    {
+        var f = api.ModLoader.GetModSystem<HearthfolkSystem>().Footing; var ba = api.World.BlockAccessor; bool Soft(BlockPos p) => ba.GetBlock(p).BlockMaterial is EnumBlockMaterial.Soil or EnumBlockMaterial.Sand or EnumBlockMaterial.Gravel;
+        for (int i = 0; i < 150; i++)
+        {
+            f.Forget(); var cells = f.Pocket(me); if (cells == null) { Say($"out after {i}"); return; }
+            if (f.Next(me, Soft, _ => true) is not var (w, earth, stand)) { Say(f.Looked + $" nothing more to do after {i}: {cells.Count} spots, " + string.Join(" ", cells.Select(c => $"{c.X - at.X:0},{c.Y - at.Y:0},{c.Z - at.Z:0}"))); return; }
+            string S(BlockPos? p) => p == null ? "" : $"{p.X - at.X:0},{p.Y - at.Y:0},{p.Z - at.Z:0}"; Say($"{i}: {cells.Count} spots, {cells.Min(c => c.Y) - at.Y:0} to {cells.Max(c => c.Y) - at.Y:0}, {(w.Jump != null ? "jump" : w.Cut ? "cut" : "pile")} {S(w.At)} from {S(earth)}"); if (w.Jump != null) me = w.At; else f.Do(w, earth);
+        }
+    }
     void Begin(BlockPos sp)
     {
+        if (Environment.GetEnvironmentVariable("FOLK_CLIMB") is { } hole) { at = sp.ToVec3d(); var o = hole.Split(',').Select(int.Parse).ToArray(); Climb(sp.AddCopy(o[0], o[1], o[2])); api.Server.ShutDown(); return; }
+        if (Environment.GetEnvironmentVariable("FOLK_SLICE") is { } cut) { Slice(sp, cut.Split(',').Select(int.Parse).ToArray()); api.Server.ShutDown(); return; }
         var c = api.World.Calendar; float day = Env("FOLK_DAY", -1); if (day >= 0) c.Add((float)((day - c.DayOfYear + c.DaysPerYear) % c.DaysPerYear) * c.HoursPerDay); c.Add((float)((Env("FOLK_HOUR", 14) - c.HourOfDay + 24) % 24));
-        at = sp.ToVec3d(); all = api.ModLoader.GetModSystem<HearthfolkSystem>().Arrive(at, 7, 0); foreach (var e in all) e.AlwaysActive = true; start = api.World.ElapsedMilliseconds;
+        at = sp.ToVec3d(); all = api.ModLoader.GetModSystem<HearthfolkSystem>().Arrive(at, 7, 0); if (Environment.GetEnvironmentVariable("FOLK_PUT") is { } put) { var o = put.Split(',').Select(double.Parse).ToArray(); foreach (var e in all) e.TeleportToDouble(at.X + o[0], at.Y + o[1], at.Z + o[2]); } foreach (var e in all) e.AlwaysActive = true; start = api.World.ElapsedMilliseconds;
         var clim = api.World.BlockAccessor.GetClimateAt(sp, EnumGetClimateMode.NowValues); Say($"{all.Count} people, {c.PrettyDate()}, {clim.Temperature:0.0} degrees, day of year {c.DayOfYear} of {c.DaysPerYear}");
         var S = api.ModLoader.GetModSystem<HearthfolkSystem>().Around; var g = S.Things(at, 40, 0).Select(p => (api.World.BlockAccessor.GetBlock(p).Code.Path, S.Now(p, [], out _))).GroupBy(x => x.Path).OrderByDescending(x => x.Count()).Take(14); Say("in reach: " + string.Join(", ", g.Select(x => $"{x.Count()} {x.Key} ({x.Max(y => y.Item2.Satiety):0} food, {x.Max(y => y.Item2.BurnSeconds):0}s)")));
         api.Event.RegisterGameTickListener(dt => { foreach (var e in all) if (e.Alive) { if (e.State != EnumEntityState.Active) e.State = EnumEntityState.Active; var k = e.GetBehavior<EntityBehaviorBody>().Doing; spent[k] = spent.GetValueOrDefault(k) + dt; } }, 500);
@@ -85,7 +111,7 @@ public class Watch : ModSystem
         var F = api.ModLoader.GetModSystem<HearthfolkSystem>().Fields; Say("  growing: " + string.Join(", ", F.Growing.GroupBy(x => x.block.Code.Path + (x.block.GetBEBehavior<BEBehaviorFruitingBush>(x.pos) is { } g ? " " + g.BState.Growthstate : "")).Select(g => $"{g.Count()} {g.Key}")));
         // FOLK_SKIP=<days> lets the seasons run on without them, once, half way
         if (Env("FOLK_SKIP", 0) is > 0 and var days && !skipped && min > Env("FOLK_MINUTES", 5) / 2) { skipped = true; Say($"skipping {days} days"); c.Add(days * c.HoursPerDay); }
-        Say("  ends: " + string.Join(", ", AiTaskLive.Ends.OrderByDescending(x => x.Value).Select(x => $"{x.Key} {x.Value}")));
+        Say("  way out: " + api.ModLoader.GetModSystem<HearthfolkSystem>().Footing.Tell(at)); Say("  ends: " + string.Join(", ", AiTaskLive.Ends.OrderByDescending(x => x.Value).Select(x => $"{x.Key} {x.Value}")));
         if (!stopping && (min >= Env("FOLK_MINUTES", 5) || all.All(e => !e.Alive))) { stopping = true; float sum = spent.Values.Sum(); Say("time spent: " + string.Join(", ", spent.OrderByDescending(s => s.Value).Select(s => $"{s.Key} {100 * s.Value / sum:0}%"))); api.Server.ShutDown(); }
     }
 }
