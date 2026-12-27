@@ -61,8 +61,7 @@ public class Footing(ICoreAPI api)
     /// <summary>For somebody who has tried again and again to get anywhere from here and can't. From then on the way off is looked for as it is from the bottom of a hole.</summary>
     public bool Maroon(BlockPos me)
     {
-        long now = api.World.ElapsedMilliseconds; if (Foot(me) is not { } at) return false; if (maroon.Any(m => m.cells.Contains(at))) return true; var cells = Flood(at, Isle, null, true);
-        if (cells.Count >= Isle || Home?.Invoke(at) is { } home && home.Overlaps(cells)) return false; // that much ground, or their own village: whatever goes wrong there, it is not that they are cut off
+        long now = api.World.ElapsedMilliseconds; if (Foot(me) is not { } at) return false; if (maroon.Any(m => m.cells.Contains(at))) return true; var cells = Flood(at, Isle, null, true); if (cells.Count >= Isle) return false; // with that much ground, whatever goes wrong it is not that they are cut off
         maroon.Add((now + 3000000, now + 40000, cells)); return true;
     }
     /// <summary>Where a way off turns out to be there after all, only too long and winding to be seen from up here: a spot some paces further along it.</summary>
@@ -76,6 +75,18 @@ public class Footing(ICoreAPI api)
         var way = new List<BlockPos> { goal }; for (var c = goal; !c.Equals(at);) way.Insert(0, c = from[c]); ways.Add((now + 40000, goal, way)); return way.Count < 2 ? null : way[Math.Min(way.Count - 1, 8)];
     }
     readonly List<(long until, BlockPos to, List<BlockPos> way)> ways = [];
+    readonly List<(long until, List<BlockPos> way)> trails = []; readonly List<(long until, BlockPos at)> barred = [];
+    /// <summary>A step that looked good and could not be taken. Whoever looks for a way home goes round it from now on.</summary>
+    public void Bar(BlockPos at) { long now = api.World.ElapsedMilliseconds; barred.RemoveAll(b => b.until <= now); barred.Add((now + 1800000, at.Copy())); trails.RemoveAll(t => t.way.Contains(at)); }
+    /// <summary>The way home for somebody who keeps failing to find it, however long and winding: a spot some paces further along it. Home itself when they are there. Null if there is none, and then they are cut off for good, or else the land was too wide to say.</summary>
+    public (BlockPos? on, bool none) Homeward(BlockPos me, BlockPos centre, int ahead = 8)
+    {
+        if (Foot(me) is not { } at) return (null, false); if (Home?.Invoke(centre) is not { Count: > 0 } home) return (null, false); if (home.Contains(at)) return (at, false);
+        long now = api.World.ElapsedMilliseconds; trails.RemoveAll(t => t.until <= now); foreach (var t in trails) if (t.way.IndexOf(at) is >= 0 and var i) return (t.way[Math.Min(t.way.Count - 1, i + ahead)], false); // whoever comes the same way follows the same way
+        var from = new Dictionary<BlockPos, BlockPos> { [at] = at }; var open = new Queue<BlockPos>(); open.Enqueue(at); BlockPos? there = null;
+        while (open.Count > 0 && from.Count < 60000 && there == null) { var c = open.Dequeue(); foreach (var n in Steps(c)) if (Ba.GetChunkAtBlockPos(n) != null && !barred.Any(b => b.until > now && b.at.Equals(n)) && from.TryAdd(n, c)) { if (home.Contains(n)) { there = n; break; } open.Enqueue(n); } }
+        if (there == null) return (null, open.Count == 0); var way = new List<BlockPos>(); for (var c = there; ; c = from[c]) { way.Add(c); if (c.Equals(at)) break; } way.Reverse(); trails.Add((now + 600000, way)); return (way[Math.Min(way.Count - 1, ahead)], false);
+    }
     BlockPos? goal;
     /// <summary>All the ground round here that can be walked to and back again without a climb or a drop.</summary>
     public HashSet<BlockPos> Ground(BlockPos from, int far)
@@ -150,7 +161,7 @@ public class Footing(ICoreAPI api)
         none.RemoveAll(n => n.until <= api.World.ElapsedMilliseconds); if (none.Any(n => n.at.Contains(at))) return null; var dead = new HashSet<BlockPos>(); bool isle = maroon.Any(m => m.cells == cells); bool Room_(BlockPos c) { if (dead.Contains(c)) return false; if (isle) { /* anywhere with room, from where nobody ends up back here */ var there = Flood(c, 3000, cells); if (there.Count >= 3000 && there.Count(n => Ba.GetTerrainMapheightAt(n) <= n.Y + 1) >= Roomy && !there.Overlaps(cells)) return true; dead.UnionWith(there); return false; } if (Pocket(c) is not { } q) return true; dead.UnionWith(q); return false; }
         var kind = new Dictionary<BlockPos, int>(); int Kind(BlockPos p) { if (!kind.TryGetValue(p, out int k)) kind[p.Copy()] = k = Open(p) ? 0 : soft(p) ? 1 : Rock(p) ? 3 : 2; return k; }
         var best = cells.ToDictionary(c => c, _ => 0f); var from = new Dictionary<BlockPos, (BlockPos c, List<Piece> work)>(); var open = new PriorityQueue<BlockPos, float>(); foreach (var c in cells) open.Enqueue(c, 0); BlockPos? goal = null; var done = new HashSet<BlockPos>();
-        while (goal == null && open.Count > 0 && done.Count < 30000)
+        while (goal == null && open.Count > 0 && done.Count < 90000)
         {
             var c = open.Dequeue(); if (!done.Add(c)) continue; if (!cells.Contains(c) && Room(c) && Room_(c)) { goal = c; break; }
             foreach (var f in BlockFacing.HORIZONTALS) for (int y = c.Y + 1; y >= c.Y - Leap; y--)

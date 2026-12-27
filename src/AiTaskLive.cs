@@ -34,7 +34,7 @@ public partial class AiTaskLive : AiTaskBase
         if (act!.Reach >= 50 || act.Prey != null) return; if (strayed != null && entity.Pos.DistanceTo(strayed) > 45) { lost = 0; strayed = null; }
         if (how is "no way there" or "took too long" && entity.Pos.DistanceTo(act.At) > 25 && (Place is not { } p || p.Centre.DistanceTo(entity.Pos.AsBlockPos) > 40)) { if (lost++ == 0) strayed = entity.Pos.XYZ; }
     }
-    void End(string how) { string k = last = act!.Name + ": " + how; Ends[k] = Ends.GetValueOrDefault(k) + 1; Stray(how); }
+    void End(string how) { string k = last = act!.Name + ": " + how; Ends[k] = Ends.GetValueOrDefault(k) + 1; if (act.Name == "finding a way down") balked = how == "done" ? 0 : balked + 1; Stray(how); }
     Surroundings Around => HearthfolkSystem.Of(world)!.Around; Shelter Shelter => HearthfolkSystem.Of(world)!.Shelter; Tools Tools => HearthfolkSystem.Of(world)!.Tools; Game Game => HearthfolkSystem.Of(world)!.Game; Fields Fields => HearthfolkSystem.Of(world)!.Fields; Settling Settling => HearthfolkSystem.Of(world)!.Settling; Footing Footing => HearthfolkSystem.Of(world)!.Footing;
     public AiTaskLive(EntityAgent e, JsonObject task, JsonObject ai) : base(e, task, ai) { body = e.GetBehavior<EntityBehaviorBody>() ?? throw new InvalidOperationException("hearthfolk.live needs hearthfolk.body listed before taskai"); MinCooldownMs = 150; MaxCooldownMs = 700; }
 
@@ -71,7 +71,7 @@ public partial class AiTaskLive : AiTaskBase
 
     /// <summary>What could hurt them, judged by whether it bites and not by its name.</summary>
     public static bool Bites(Entity e) => e.Alive && !e.HasBehavior<EntityBehaviorBody>() && e is not EntityPlayer && e.GetBehavior<EntityBehaviorTaskAI>()?.TaskManager.AllTasks.Any(t => t is AiTaskMeleeAttack or AiTaskMeleeAttackR or AiTaskThrowAtEntity or AiTaskShootAtEntityR) == true;
-    Entity[] dangers = []; int lost; Vec3d? strayed; int baffled; bool shut; float alight; // shut in, and at work on the way out: that isn't forgotten over a meal
+    Entity[] dangers = []; int lost, balked, rounds; long homing, starved; Vec3d? strayed; int baffled; bool shut; float alight; // shut in, and at work on the way out: that isn't forgotten over a meal
     bool Beyond(BlockPos at) => Place is { } p && Places.Beyond(p, at, entity.Pos.AsBlockPos);
     void Offer(ref Act? best, Act a) { if (a.Name is "digging out" or "piling up steps" or "jumping down" or "finding a way down") { if (best == null || a.Worth > best.Worth) best = a; return; } /* nothing up there matters until they are out */ if (a.Name == "sleeping" && Woken()) return; if (shut && a.Reach < 50 && !Footing.Within(entity.Pos.AsBlockPos, a.At.AsBlockPos)) return; /* first they have to get out of there */ if (a.Name == "sleeping" && dangers.Any(d => Beasts.Comes(d) is > 0 and var comes && Math.Abs(d.Pos.Y - a.At.Y) < 6 && d.Pos.DistanceTo(a.At) < comes + 10)) a.Worth *= .02f; /* nobody lies down where a bear would have them up again */ if (a.Reach < 50 && a.Name != "fighting") foreach (var d in dangers) { double q = d.Pos.DistanceTo(a.At); if (q < 25) a.Worth *= (float)(.02 + .98 * q * q * q * q / 390625); } if (a.Reach < 50 && a.Name is not ("fighting" or Refuge_)) a.Worth /= 1 + Scars(a.At); if (abode != null && a.Reach < 50 && a.Prey == null && a.Name is not ("fighting" or Refuge_ or "going home" or "going foraging" or "exploring" or "going to the wood" or "going for reeds" or "going for clay" or "going for ore")) // those have it in already
         {
@@ -121,7 +121,15 @@ public partial class AiTaskLive : AiTaskBase
         // in the water, under a bank they can't step up on
         if (baffled >= 2 && (entity.FeetInLiquid || entity.Swimming) && Footing.Ashore(here, entity.Pos.Dimension) is { } bank) { entity.Pos.SetPos(bank.ToVec3d().Add(.5, .01, .5)); entity.Pos.Motion.Set(0, 0, 0); baffled = 0; here = entity.Pos.XYZ; Ends["climbed ashore"] = Ends.GetValueOrDefault("climbed ashore") + 1; }
         // shut in: get to work on the way out
-        if (lost >= 4) { lost = 0; if (Place != null && Footing.Maroon(here.AsBlockPos)) shut = true; }
+        if (starved <= world.ElapsedMilliseconds && full < .05f && homing == 0 && Place is { Stock: > 0 }) { starved = world.ElapsedMilliseconds + 600000; lost = 4; } // whoever starves with food at home thinks of nothing but the way there
+        if (lost >= 4) { lost = 0; if (Place is { } ours) { var (on, none) = Footing.Homeward(here.AsBlockPos, ours.Centre); if (on != null) { homing = world.ElapsedMilliseconds + 1800000; balked = rounds = 0; } else if (none && Footing.Maroon(here.AsBlockPos)) shut = true; Ends[on != null ? "went looking for the way home" : none ? "found themselves cut off" : "found no way home"] = Ends.GetValueOrDefault(on != null ? "went looking for the way home" : none ? "found themselves cut off" : "found no way home") + 1; } }
+        if (homing > world.ElapsedMilliseconds && Place is { } village)
+        {
+            // eight paces at a time, and shorter ones where those fail; a single pace that fails is one to go round
+            if (balked >= 4) { if (Footing.Homeward(here.AsBlockPos, village.Centre, 1).on is { } bad) Footing.Bar(bad); balked = 0; if (++rounds > 12) homing = 0; }
+            if (Footing.Homeward(here.AsBlockPos, village.Centre, 8 >> balked).on is not { } step || Footing.Homeward(step, village.Centre).on is { } on && on.Equals(step) && here.DistanceTo(step.ToVec3d().Add(.5, 0, .5)) < 2) homing = 0;
+            else Offer(ref best, new("finding a way down", 60, step.ToVec3d().Add(.5, 0, .5), balked > 1 ? .7f : 1.2f, .1f, "", null));
+        }
         if (shut = (shut || baffled >= 4 || Places.Home(here.AsBlockPos) != null) && Footing.ShutIn(here.AsBlockPos))
         {
             if (Footing.Next(here.AsBlockPos, Soft, p => Around.Free(p, entity.EntityId)) is not var (work, earth, stand)) { if (Footing.Way(here.AsBlockPos) is { } on) Offer(ref best, new("finding a way down", 60, on.ToVec3d().Add(.5, 0, .5), .9f, .3f, "", null)); }
