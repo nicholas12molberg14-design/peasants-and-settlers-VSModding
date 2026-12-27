@@ -22,7 +22,9 @@ public class Place(BlockPos centre)
     public float[] Ahead = [];
     /// <summary>What one more plant is worth, ripe in so many days and good for so many after, against one eaten the day it is ripe. When all the days it could feed somebody are fed already, it would rot.</summary>
     public float Hungry(float ripe, float keeps) { if (Ahead.Length == 0 || ripe >= Ahead.Length) return 1; for (int d = (int)ripe; d < Ahead.Length && d <= ripe + keeps; d++) if (Ahead[d] > .3f) return Fields.Later(Math.Max(0, d - ripe)); return .1f; }
-    public float Days = 9, Ease = 12; public float Short => GameMath.Clamp(1 - Days / Ease, 0, 1);
+    public float Days = 9, Ease = 12; public float Short => GameMath.Clamp(Math.Max(1 - Days / Ease, .7f * Bare * GameMath.Clamp(1.2f - Cold / 40, 0, 1)), 0, 1);
+    /// <summary>What part of the coming winter nothing is there for yet, and how many days off it is.</summary>
+    public float Bare, Cold = 99;
     /// <summary>Wild food anybody has seen, by the patch of ground it is on: the middle of it, and what a day's picking there would come to.</summary>
     public readonly Dictionary<(int, int), (BlockPos at, float food)> Larder = [];
     public float Stock, Holds; /* sticks, wood and the like lying in the stores */ public readonly int[] Stuff = new int[Goods.Kinds]; public long Counted = -99999999; public HashSet<BlockPos>? Walks; public double Walked = -99;
@@ -79,7 +81,7 @@ public class Places(ICoreServerAPI api, HearthfolkSystem sys)
         var ahead = Enumerable.Repeat(1f, (int)Cal.DaysPerYear).ToArray(); float Pour(float food, float from, float keeps) { float got = 0, left = food / daily; for (int d = (int)from; d < ahead.Length && d <= from + keeps && left > 0; d++) { float take = Math.Min(left, ahead[d]); ahead[d] -= take; left -= take; got += take; } return got; }
         p.Days = 0; foreach (var s in have.OrderBy(s => s.keeps)) p.Days += Pour(s.food, 0, s.keeps); foreach (var (f, days, keeps) in sys.Fields.Coming(p.Centre, Span).OrderBy(c => c.days + c.keeps).ToList()) Pour(f * .8f /* some always fails */, days, sys.Fields.Stays(p.Centre, days, keeps)); p.Ahead = ahead;
         // what has to last is the time until the ground gives something back: with nothing sown that is a whole growing season away, and a first harvest can be late or thin
-        var (starts, lasts) = sys.Fields.Winter(p.Centre); p.Ease = GameMath.Clamp((sys.Fields.Soonest(p.Centre, Span) ?? (starts < 9 ? starts + lasts + 9 : 9)) * 1.5f + 3, 5, 60);
+        var (starts, lasts) = sys.Fields.Winter(p.Centre); p.Cold = starts; p.Bare = lasts <= 0 ? 0 : ahead.Skip((int)starts).Take((int)lasts).DefaultIfEmpty(0).Average(); p.Ease = GameMath.Clamp((sys.Fields.Soonest(p.Centre, Span) ?? (starts < 9 ? starts + lasts + 9 : 9)) * 1.5f + 3, 5, 60);
     }
     /// <summary>What they would like to have in the store: enough to last the rest of the cold, or until the next harvest.</summary>
     public float Wish(Place p) { var (starts, lasts) = sys.Fields.Winter(p.Centre); float days = starts < Cal.DaysPerYear * .4f ? Math.Max(13, lasts + 9 /* and until the first harvest after it */) : 13; return Math.Max(3, p.People.Count) * EntityBehaviorBody.Daily * days; }
@@ -268,7 +270,7 @@ public class Places(ICoreServerAPI api, HearthfolkSystem sys)
     void Newcomers(Place p)
     {
         int n = p.People.Count; if (n == 0 || n >= 60 || Cal.HourOfDay is < 7 or > 15 || Cal.TotalDays - p.Came < 1.5) return; int beds = p.Houses.Where(h => h.Finished).Sum(h => h.Beds.Count);
-        float fed = p.People.Average(b => 1 - b.Lean), spare = p.Stock / (n * EntityBehaviorBody.Daily), chance = .09f * Math.Max(0, fed * 2 - .7f) * (n < 10 ? 1 : .6f) + .1f * Math.Min(3, spare / 4) + .08f * Math.Max(0, beds - n) / 4f; chance *= Math.Max(.25f, 1 - p.Threat(Cal.TotalDays) * .04f); chance *= GameMath.Clamp(p.Days / 5, .1f, 1); /* word gets about when there is nothing in the pot */ if (Rand.NextDouble() > chance) return;
+        float fed = p.People.Average(b => 1 - b.Lean), spare = p.Stock / (n * EntityBehaviorBody.Daily), chance = .09f * Math.Max(0, fed * 2 - .7f) * (n < 10 ? 1 : .6f) + .1f * Math.Min(3, spare / 4) + .08f * Math.Max(0, beds - n) / 4f; chance *= Math.Max(.25f, 1 - p.Threat(Cal.TotalDays) * .04f); chance *= GameMath.Clamp(p.Days / 5, .1f, 1); /* word gets about when there is nothing in the pot */ chance *= GameMath.Clamp(Math.Max(1.1f - p.Bare, p.Cold / 45), .02f, 1); /* and nobody moves in for a hungry winter they have no time left to sow for */ if (Rand.NextDouble() > chance) return;
         Come(p, 1 + Rand.Next(Math.Min(3, 1 + (int)(spare / 3) + Math.Max(0, beds - n) / 2)));
     }
     /// <summary>That many set out for it, if there is anywhere they could be coming from. How far off they start.</summary>
