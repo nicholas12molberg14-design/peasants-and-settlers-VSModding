@@ -70,6 +70,8 @@ public partial class AiTaskLive
     }
     bool Spare(Place p, BlockPos q) { var ba = world.BlockAccessor; return ba.GetBlock(q).Code.Path.StartsWith("soil") && Footing.Stand(q.UpCopy()) && !Fields.Ours(q.UpCopy()) && !BlockFacing.HORIZONTALS.Any(f => ba.GetBlock(q.AddCopy(f), BlockLayersAccess.Fluid).Id != 0) /* that would only let the water in */ && !p.Works.Any(w => w.Over(q.X, q.Z, 1)) && BlockFacing.HORIZONTALS.All(f => ba.GetBlock(q.AddCopy(f)).SideSolid[BlockFacing.UP.Index] || ba.GetBlock(q.AddCopy(f).Down()).SideSolid[BlockFacing.UP.Index]); }
 
+    /// <summary>What a meal out of the store is worth. The emptier the stomach the less any other work comes to, however much the village needs it: nobody hunts or fells well on two days without food.</summary>
+    static float Craving(float full) => (1 - full) * (1 - full) * 55 / GameMath.Clamp(.1f + full * 2.2f, .1f, 1);
     /// <summary>Crops stand still in dry ground. Whoever has a can gives the driest of them what they need for the next two days, and walks to the nearest water when it is empty.</summary>
     void Tend(ref Act? best, Vec3d here, Place place, float foodWorth, float seen)
     {
@@ -109,8 +111,8 @@ public partial class AiTaskLive
         {
             if (Hopeless(h.Step) || !h.Boxes.Any(b => world.BlockAccessor.GetBlockEntity(b) is BlockEntityContainer c && c.Inventory.Any(Edible))) continue; var at = h.Step.ToVec3d().Add(.5, 0, .5);
             // from a long way off they make for the village first, and look for the door when they can see it
-            if (entity.Pos.DistanceTo(at) > 40) { Offer(ref best, new("heading for the store", (1 - full) * (1 - full) * 55 / (1 + Walk(at) / 60), place.Centre.ToVec3d().Add(.5, 0, .5), 9, .5f, "look", null) { Search = 14000 }); break; }
-            Offer(ref best, new("fetching food from the store", (1 - full) * (1 - full) * 55 / (1 + Walk(at) / 20), at, 1.2f, 3, "gather", () => FetchFood(h))); break;
+            if (entity.Pos.DistanceTo(at) > 40) { Offer(ref best, new("heading for the store", Craving(full) / (1 + Walk(at) / 60), place.Centre.ToVec3d().Add(.5, 0, .5), 9, .5f, "look", null) { Search = 14000 }); break; }
+            Offer(ref best, new("fetching food from the store", Craving(full) / (1 + Walk(at) / 20), at, 1.2f, 3, "gather", () => FetchFood(h))); break;
         }
     }
     /// <summary>Hands full of sticks are no use for picking mushrooms: what is not wanted this minute goes in a basket, and comes out again when somebody builds.</summary>
