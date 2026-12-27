@@ -16,8 +16,15 @@ public class Place(BlockPos centre)
 {
     public readonly BlockPos Centre = centre; public readonly List<Work> Works = []; public readonly List<(float x, float z, double day, float weight)> Attacks = []; public double Meet, Came; public BlockPos? Road, Wood; public long Alarm = -99999999;
     public List<EntityBehaviorBody> People = []; public readonly Dictionary<string, BlockPos> Own = []; public string Said = "";
-    public IEnumerable<Building> Houses => Works.OfType<Building>(); public IEnumerable<Building> Stores => Houses.Where(h => h.Boxes.Count > 0 && h.Cells.Any(c => c.Job == Job.Put && c.Done && h.Boxes.Contains(c.Pos))); public Pit? Pit => Works.OfType<Pit>().FirstOrDefault(p => p.Finished || p.Ever); public Ring? Wall => Works.OfType<Ring>().FirstOrDefault();
+    public IEnumerable<Building> Houses => Works.OfType<Building>(); public IEnumerable<Building> Stores => Houses.Where(h => h.Boxes.Count > 0 && h.Cells.Any(c => c.Job == Job.Put && c.Done && h.Boxes.Contains(c.Pos))); public Pit? Pit => Works.OfType<Pit>().FirstOrDefault(p => p.Finished || p.Ever); public Smithy? Smithy => Works.OfType<Smithy>().FirstOrDefault(); public Ring? Wall => Works.OfType<Ring>().FirstOrDefault();
     public float Stock, Holds; public long Counted = -99999999; public HashSet<BlockPos>? Walks; public double Walked = -99;
+    /// <summary>What they have found out about the country: where clay and ore show, which gravel is worth washing, and where any of them has looked.</summary>
+    public readonly Dictionary<BlockPos, int> Lodes = []; public readonly HashSet<BlockPos> Grit = []; public readonly HashSet<(int, int)> Been = [];
+    public void See(Surroundings around, Vec3d at, int dim) { Been.Add(((int)at.X >> 5, (int)at.Z >> 5)); var (lodes, grit) = around.Ground(at, 34, dim); foreach (var (p, g) in lodes) if (Lodes.Count < 600) Lodes.TryAdd(p, g); foreach (var p in grit) if (Grit.Count < 400) Grit.Add(p); }
+    long rocky = -99999999; public void Rock() => rocky = Environment.TickCount64; /// <summary>Whether anybody has lately come up against rock without the means to break it.</summary>
+    public bool Rocky => Environment.TickCount64 - rocky < 120000;
+    static bool Pick(ItemStack s) => s.Collectible.Tool == EnumTool.Pickaxe;
+    public int Picks => (Smithy?.Has(Pick) ?? 0) + People.Sum(b => b.entity.GetBehavior<EntityBehaviorVillagerInv>()?.Inventory.Count(s => !s.Empty && Pick(s.Itemstack)) ?? 0);
     public bool In(Vec3d at) => Wall is { } w && w.Progress is var (d, a) && d > a * .5f && w.Holds(at.X, at.Z);
     /// <summary>What the last while has taught them to expect, by direction. Old frights fade.</summary>
     public float Threat(double now, float? toward = null) => Attacks.Sum(a => a.weight * (float)Math.Exp(-(now - a.day) / 12) * (toward is { } t ? (float)Math.Exp(2 * (Math.Cos(Math.Atan2(a.z - Centre.Z, a.x - Centre.X) - t) - 1)) : 1));
@@ -79,10 +86,12 @@ public class Places(ICoreServerAPI api, HearthfolkSystem sys)
         float turn = Turning(p), cold = Of(b => (p.Own.ContainsKey(b.Person) ? .2f : 1) * GameMath.Clamp((21 - b.Night + turn) / 9, .25f, 1.6f)); if (beds < n) ideas.Add(("a hut", cold * Math.Min(1, (n - beds) / 4f + .4f), 30, () => House(p, "hut", 5, GameMath.Clamp(2 + (n - beds + 1) / 2, 4, 5), 2, 0)));
         if (most > 0 && room < grown + carried) { bool silo = grain > .55f * grown && stores.Count > 0; ideas.Add((silo ? "a silo" : "a granary", Of(b => .35f + 1.4f * b.Lean) * Math.Min(1.5f, most / (n * 1.6f * EntityBehaviorBody.Daily)), 22, () => silo ? House(p, "silo", 3, 3, 3, 3) : House(p, "granary", 5, 4, 2, GameMath.Clamp(n / 2, 3, 6)))); }
         float walls = Of(b => b.Fear * 1.3f + Math.Min(.6f, threat * .06f)); if (!wall && pit && p.Pit != null) ideas.Add(("a wall", walls + .1f, 60, () => Round(p)));
-        if (!pit) ideas.Add(("a stone pit", .6f * walls + (beds >= n ? .3f : .05f), 14, () => Dig(p)));
+        if (p.Smithy == null && sys.Metal.Known && p.Lodes.ContainsValue(Goods.Clay) && (p.Grit.Count > 0 || p.Lodes.ContainsValue(Goods.Ore))) ideas.Add(("a smithy", .7f * walls + (beds >= n ? .4f : .1f), 16, () => Works_(p)));
+        // there is no starting on rock before there is anything to break it with
+        if (!pit && p.Picks > 0) ideas.Add(("a stone pit", .6f * walls + (beds >= n ? .3f : .05f), 14, () => Dig(p)));
         if (n >= 10 && !p.Houses.Any(h => h.Use == "hall")) ideas.Add(("a hall", .5f, 45, () => House(p, "hall", 7, Math.Clamp(n / 2 + 3, 9, 13), 3, 0)));
         // what is half built is weighed again along with the rest, and left standing if something matters more now
-        float Need(Work w) => w.Use switch { "hut" => cold, "wall" => walls + .1f, "granary" or "silo" => Of(b => .35f + 1.4f * b.Lean), "pit" => .6f * walls + .3f, _ => .5f }; foreach (var w in p.Works) if (!w.Finished && !w.Ever) w.Worth = GameMath.Clamp(.45f + Need(w), .5f, 1.9f);
+        float Need(Work w) => w.Use switch { "hut" => cold, "wall" => walls + .1f, "granary" or "silo" => Of(b => .35f + 1.4f * b.Lean), "pit" => .6f * walls + .3f, "smithy" => .7f * walls + .4f, _ => .5f }; foreach (var w in p.Works) if (!w.Finished && !w.Ever) w.Worth = GameMath.Clamp(.45f + Need(w), .5f, 1.9f);
         if (open >= 1 + n / 7) { float most_ = p.Works.Where(w => !w.Finished && !w.Ever).Max(Need); ideas.RemoveAll(i => i.good < most_ * 1.3f || p.Works.Any(w => !w.Finished && !w.Ever && i.what.EndsWith(w.Use))); if (ideas.Count == 0) { Say($"{n} people talked it over and will finish what they have begun"); return; } }
         foreach (var (what, good, hours, plan) in ideas.OrderByDescending(i => i.good / (i.hours + 12)))
         {
@@ -106,11 +115,11 @@ public class Places(ICoreServerAPI api, HearthfolkSystem sys)
     public string? Raise(BlockPos near, string what)
     {
         var p = At(near); if (p == null) All.Add(p = new Place(near.Copy()) { Meet = Cal.TotalDays, Came = Cal.TotalDays }); int n = Math.Max(5, p.People.Count);
-        if (what == "wall" && !p.Works.Any(w => w is Pit)) return "A wall takes more stone than lies about: raise a pit first."; var spec = what switch { "hut" => House(p, "hut", 5, 5, 2, 0), "granary" => House(p, "granary", 5, 4, 2, 6), "silo" => House(p, "silo", 3, 3, 3, 3), "hall" => House(p, "hall", 7, 11, 3, 0), "pit" => Dig(p), "wall" => Round(p), _ => null };
+        if (what == "wall" && !p.Works.Any(w => w is Pit)) return "A wall takes more stone than lies about: raise a pit first."; var spec = what switch { "hut" => House(p, "hut", 5, 5, 2, 0), "granary" => House(p, "granary", 5, 4, 2, 6), "silo" => House(p, "silo", 3, 3, 3, 3), "hall" => House(p, "hall", 7, 11, 3, 0), "pit" => Dig(p), "smithy" => Works_(p), "wall" => Round(p), _ => null };
         if (spec == null) return "There is no room for that here."; var made = Make(spec); p.Works.Add(made); for (int i = 0; i < 4000 && !made.Finished; i++) { var ready = made.Ready(40).ToList(); if (ready.Count == 0) break; foreach (var c in ready) made.Do(c, null); made.Again(); } return null;
     }
     public string Tell(BlockPos near) => At(near) is not { } p ? "Nobody has settled here." : $"{p.People.Count} people. In the stores {p.Stock:0} of {p.Holds:0}. Hunger {100 * p.People.Select(b => b.Lean).DefaultIfEmpty().Average():0}%, fear {100 * p.People.Select(b => b.Fear).DefaultIfEmpty().Average():0}%, trouble lately {p.Threat(Cal.TotalDays):0.0}. " + (p.Works.Count == 0 ? "Nothing built yet." : string.Join(", ", p.Works.Select(w => w.Finished ? w.Name : $"{w.Name} {100 * w.Progress.done / Math.Max(1, w.Progress.all)}% up"))) + (p.Said.Length > 0 ? $". Last settled on {p.Said}." : ".");
-    public Work Make(string spec) => spec.Split(' ')[0] switch { "wall" => new Ring(Yard, spec), "pit" => new Pit(Yard, spec), _ => new Building(Yard, spec) };
+    public Work Make(string spec) => spec.Split(' ')[0] switch { "wall" => new Ring(Yard, spec), "pit" => new Pit(Yard, spec), "smithy" => new Smithy(Yard, spec), _ => new Building(Yard, spec) };
 
     // ---- where to put it
     public string? House(Place p, string use, int w, int d, int h, int boxes)
@@ -134,7 +143,7 @@ public class Places(ICoreServerAPI api, HearthfolkSystem sys)
             for (int k = 1; k <= h + 2; k++) { q.Y = y + k; if (Yard.Hard(q)) return Nope(Yard.Ba.GetBlock(q).Code.Path); }
         }
         foreach (var f in sys.Around.Fires(new Vec3d(x0 + w / 2.0, g[0], z0 + d / 2.0), 9, dim)) if (f.Pos.X > x0 - 4 && f.Pos.X < x0 + w + 3 && f.Pos.Z > z0 - 4 && f.Pos.Z < z0 + d + 3) return Nope("fire");
-        g.Sort(); int mid = g[g.Count / 2]; if (!Enumerable.Range(-1, w + 2).SelectMany(x => new[] { (x, -1), (x, d) }).Any(o => Enumerable.Range(0, 3).Any(k => walks.Contains(new BlockPos(x0 + o.x, mid + k, z0 + o.Item2, dim))))) return Nope("out of reach"); float cost = g.Sum(v => Math.Abs(v - mid)) * .8f; return g[^1] - mid > 3 || mid - g[0] > 3 ? Nope("uneven") : (mid + 1, cost);
+        g.Sort(); int mid = g[g.Count / 2]; if (!Enumerable.Range(-1, w + 2).SelectMany(x => new[] { (x, -1), (x, d) }).Any(o => Enumerable.Range(0, 3).Any(k => walks.Contains(new BlockPos(x0 + o.x, mid + k, z0 + o.Item2, dim))))) return Nope("out of reach"); float cost = g.Sum(v => Math.Abs(v - mid)) * .8f; if (p.Picks == 0) for (int x = x0 - 1; x <= x0 + w; x++) for (int z = z0 - 1; z <= z0 + d; z++) for (int y = Yard.Ground(x, z, dim); y > mid; y--) if (Yard.Ba.GetBlock(new BlockPos(x, y, z, dim)).RequiredMiningTier > 0) return Nope("rock"); return g[^1] - mid > 3 || mid - g[0] > 3 ? Nope("uneven") : (mid + 1, cost);
     }
     HashSet<BlockPos> walks = []; readonly Dictionary<string, int> No = []; (int, float)? Nope(string why) { No[why] = No.GetValueOrDefault(why) + 1; return null; }
     string Woods(Place p) { var trees = new Dictionary<string, int>(); foreach (var t in sys.Around.Things(p.Centre.ToVec3d(), 40, p.Centre.dimension)) if (Yard.Ba.GetBlock(t) is BlockLog b && b.Variant["wood"] is { } w && Yard.Find($"log-placed-{w}-ud") != null) trees[w] = trees.GetValueOrDefault(w) + 1; return trees.Count == 0 ? "oak" : trees.MaxBy(t => t.Value).Key; }
@@ -148,6 +157,16 @@ public class Places(ICoreServerAPI api, HearthfolkSystem sys)
             if (Fit(p, x, z, side ? len : 3, side ? 3 : len, 2) is not var (y, cost)) continue; float s = (float)r * .5f + cost + deep * 4 + Math.Abs(y - c.Y); if (best == null || s < best.Value.score) best = (s, $"pit {x} {y - 1} {z} {c.dimension} {turn} {deep} {rock} {wood}");
         }
         return best?.spec;
+    }
+    /// <summary>Soft level ground a little way off from anything that burns.</summary>
+    public string? Works_(Place p)
+    {
+        (float score, string spec)? best = null; var c = p.Centre; walks = sys.Footing.Ground(c.AddCopy(1, 0, 0), 48); string wood = Woods(p); No.Clear(); for (int i = 0; i < 400; i++)
+        {
+            double a = Rand.NextDouble() * 6.283, r = 14 + Rand.NextDouble() * (20 + i / 20f); int turn = Facing(-Math.Cos(a), -Math.Sin(a)); bool side = (turn & 1) == 1; int fw = side ? 3 : 7, fd = side ? 7 : 3, x = c.X + (int)(Math.Cos(a) * r) - fw / 2, z = c.Z + (int)(Math.Sin(a) * r) - fd / 2; if (p.Works.Any(w => Enumerable.Range(0, 9).Any(k => w.Over(x + k % 3 * (fw - 1) / 2, z + k / 3 * (fd - 1) / 2, 4)))) continue;
+            if (Fit(p, x, z, fw, fd, 3) is not var (y, cost) || !Smithy.Suits(Yard, x, y, z, c.dimension, turn)) continue; float s = (float)r * .6f + cost + Math.Abs(y - c.Y); if (best == null || s < best.Value.score) best = (s, $"smithy {x} {y} {z} {c.dimension} {turn} {wood}");
+        }
+        if (best == null) Say($"nowhere for a smithy: {string.Join(", ", No.Select(n => $"{n.Key} {n.Value}"))}"); return best?.spec;
     }
     /// <summary>Round everything that stands, and open where the most feet have gone.</summary>
     public string Round(Place p)

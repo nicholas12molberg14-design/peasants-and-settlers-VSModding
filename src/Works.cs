@@ -14,17 +14,20 @@ namespace Hearthfolk;
 /// <summary>The plain stuff that building takes, told by what a thing is. Everyone carries it, nobody owns a recipe.</summary>
 public static class Goods
 {
-    public const int Stick = 0, Straw = 1, Log = 2, Earth = 3, Stone = 4, Kinds = 5; public static readonly string[] Names = ["sticks", "straw", "wood", "earth", "stone"];
+    public const int Stick = 0, Straw = 1, Log = 2, Earth = 3, Stone = 4, Clay = 5, Ore = 6, Kinds = 7; public static readonly string[] Names = ["sticks", "straw", "wood", "earth", "stone", "clay", "ore"];
     public static int Of(CollectibleObject c)
     {
         string p = c.Code.Path; if (p == "stick") return Stick; if (Craft.Straw(p)) return Straw; if (c is BlockLog) return Log; if (p.StartsWith("stone-")) return Stone;
+        if (c is Item) { if (Metalcraft.Clays.Contains(c.Id)) return Clay; if (Metalcraft.Ores.Contains(c.Id)) return Ore; return -1; }
         return c is Block { BlockMaterial: EnumBlockMaterial.Soil, EntityClass: null } b && b.Code.Path.StartsWith("soil") ? Earth : -1;
     }
+    /// <summary>Whether this is where clay or ore can be had with bare hands, and which: 0 for neither.</summary>
+    public static int Lode(Block b, IWorldAccessor w) { if (b.Id == 0 || b.RequiredMiningTier > 0 || b.EntityClass != null || b.BlockMaterial is not (EnumBlockMaterial.Soil or EnumBlockMaterial.Stone or EnumBlockMaterial.Ore)) return 0; foreach (var d in b.Drops ?? []) if (d.ResolvedItemstack?.Collectible is Item i && Of(i) is >= Clay and var g) return g; return 0; }
 }
 /// <summary>What one piece of work uses up.</summary>
 public readonly record struct Bill(int Stick = 0, int Straw = 0, int Log = 0, int Earth = 0, int Stone = 0)
 {
-    public int this[int i] => i switch { Goods.Stick => Stick, Goods.Straw => Straw, Goods.Log => Log, Goods.Earth => Earth, _ => Stone };
+    public int this[int i] => i switch { Goods.Stick => Stick, Goods.Straw => Straw, Goods.Log => Log, Goods.Earth => Earth, Goods.Stone => Stone, _ => 0 };
     public int Sum => Stick + Straw + Log + Earth + Stone;
 }
 /// <summary>Clear: something is in the way. Fill: the ground is too low. Frame, Cover: poles and weave, then thatch and daub. Lay: stone, in one go. Put: a thing with a use, such as a chest or a door.</summary>

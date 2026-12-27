@@ -30,7 +30,7 @@ public partial class AiTaskLive
             if (w.Finished) continue; Cell? can = null; double cd = 1e9; float all = 26 * heart * w.Worth * (w.Ever ? .5f : 1); int short_ = 0;
             foreach (var c in w.Ready(16 + place.People.Count, here))
             {
-                if (!Around.Free(c.Pos, entity.EntityId) || Hopeless(c.Pos)) continue; bool pays = true; for (int k = 0; k < have.Length; k++) if (c.Bill[k] > have[k]) pays = false;
+                if (!Around.Free(c.Pos, entity.EntityId) || Hopeless(c.Pos)) continue; bool pays = true; if (c.Job == Job.Clear && !Breaks(world.BlockAccessor.GetBlock(c.Pos))) { place.Rock(); continue; } for (int k = 0; k < have.Length; k++) if (c.Bill[k] > have[k]) pays = false;
                 if (pays) { double d = c.Pos.DistanceTo(here.AsBlockPos) * (1 + .02 * c.Seconds); if (d < cd) { cd = d; can = c; } }
                 // bring enough for a few pieces at once, but nobody carries a whole house
                 if (short_ < 5) { short_++; for (int k = 0; k < have.Length; k++) if (c.Bill[k] > 0 && have[k] < Math.Min(60, 5 * c.Bill[k])) want[k] = Math.Max(want[k], all / c.Bill.Sum * (pays ? .45f : .8f) / (1 + .12f * have[k] / c.Bill[k])); }
@@ -38,20 +38,20 @@ public partial class AiTaskLive
             if (splits && want[Goods.Stick] > 0) want[Goods.Log] = Math.Max(want[Goods.Log], want[Goods.Stick] * Poles * .8f);
             if (can == null) continue; if (w.Stand(can, here, q => Hopeless(q) || Beyond(q)) is not { } stand) { hopeless[can.Pos] = world.ElapsedMilliseconds + 60000; continue; }
             // each trade gets through its own work faster, and so ends up doing more of it
-            float takes = can.Seconds * body.Slow(Craft_(can.Job)); var at = stand.ToVec3d().Add(.5, 0, .5); Offer(ref best, new(can.Job switch { Job.Clear => w.Use == "pit" ? "digging the pit" : "clearing the ground", Job.Fill => "levelling the ground", Job.Lay => "laying stone", Job.Frame => "putting up a frame", Job.Put => "fitting out", _ => "building" }, all / (Walk(at) + takes + 2) * 6 * Sight(dark), at, 1.1f, takes, can.Job is Job.Clear or Job.Fill ? "gather" : "work", () => Labour(w, can), can.Pos));
+            var hard = world.BlockAccessor.GetBlock(can.Pos); bool rock = can.Job == Job.Clear && hard.BlockMaterial == EnumBlockMaterial.Stone && hard.RequiredMiningTier > 0; float takes = rock ? Hewing(hard) * body.Slow("quarrying") : can.Seconds * body.Slow(Craft_(can.Job)); var at = stand.ToVec3d().Add(.5, 0, .5); Offer(ref best, new(can.Job switch { Job.Clear => w.Use == "pit" ? "digging the pit" : "clearing the ground", Job.Fill => "levelling the ground", Job.Lay => "laying stone", Job.Frame => "putting up a frame", Job.Put => "fitting out", _ => "building" }, all / (Walk(at) + takes + 2) * 6 * Sight(dark), at, 1.1f, takes, can.Job is Job.Clear or Job.Fill ? "gather" : "work", () => Labour(w, can), can.Pos));
         }
         if (want[Goods.Earth] > 0 && Bank(place, here) is { } dig) Offer(ref best, new("digging earth", want[Goods.Earth] / (Walk(dig.ToVec3d()) + 6) * 6 * Sight(dark), dig.ToVec3d().Add(.5, 1, .5), 2.2f, 5, "gather", () => { if (Soft(dig) && Spare(place, dig)) { world.BlockAccessor.BreakBlock(dig, null); Sweep(dig.ToVec3d().Add(.5, .5, .5)); } }, dig));
-        if (place.Pit is { } pit && want[Goods.Stone] > 0 && pit.Face.Where(f => Around.Free(f, entity.EntityId) && !Hopeless(f)).OrderBy(f => f.DistanceTo(here.AsBlockPos)).FirstOrDefault() is { } face)
+        if (place.Pit != null && want[Goods.Stone] > 0 && Pickaxe == null) place.Rock(); if (place.Pit is { } pit && Pickaxe is { } pick && want[Goods.Stone] > 0 && Places.Yard.Find("rock-" + pit.Rock) is { } rock_ && Breaks(rock_) && pit.Face.Where(f => Around.Free(f, entity.EntityId) && !Hopeless(f)).OrderBy(f => f.DistanceTo(here.AsBlockPos)).FirstOrDefault() is { } face)
         {
-            // wedges, bars and hammers in place of a metal pick: a block of rock gives what it gives the game, and a good hand only gets there sooner
-            float yield = 2.5f, takes = 18 * body.Slow("quarrying"); var at = face.ToVec3d().Add(.5, 0, .5);
-            Offer(ref best, new("quarrying", want[Goods.Stone] * yield / (Walk(at) * 1.6f + takes) * 6 * Sight(dark), at, .8f, takes, "work", () => { if (world.GetItem(new AssetLocation("game:stone-" + pit.Rock)) is { } s) { world.SpawnItemEntity(new ItemStack(s, world.Rand.Next(2, 4)), entity.Pos.XYZ.Add(0, .3, 0)); body.Practise("quarrying"); world.PlaySoundAt(new AssetLocation("game:sounds/block/rock-break-pickaxe"), entity, null, true, 20); Sweep(entity.Pos.XYZ); } }, face) { Search = 9000 });
+            // a block of rock gives what it gives the game, takes as long, and wears the pick as much; the hole itself does not grow
+            float yield = 2.5f, takes = Hewing(rock_) * body.Slow("quarrying"); var at = face.ToVec3d().Add(.5, 0, .5);
+            Offer(ref best, new("quarrying", want[Goods.Stone] * yield / (Walk(at) * 1.6f + takes) * 6 * Sight(dark), at, .8f, takes, "work", () => { if (world.GetItem(new AssetLocation("game:stone-" + pit.Rock)) is { } s) { world.SpawnItemEntity(new ItemStack(s, world.Rand.Next(2, 4)), entity.Pos.XYZ.Add(0, .3, 0)); Wear(Pickaxe); body.Practise("quarrying"); world.PlaySoundAt(new AssetLocation("game:sounds/block/rock-break-pickaxe"), entity, null, true, 20); Sweep(entity.Pos.XYZ); } }, face) { Search = 9000 });
         }
     }
     static string Craft_(Job j) => j switch { Job.Lay => "masonry", Job.Clear or Job.Fill => "digging", _ => "building" };
     void Labour(Work w, Cell c)
     {
-        if (!w.Do(c, entity)) { if (!c.Done) Give(); return; }
+        bool rock = c.Job == Job.Clear && world.BlockAccessor.GetBlock(c.Pos) is { BlockMaterial: EnumBlockMaterial.Stone, RequiredMiningTier: > 0 }; if (rock && !Breaks(world.BlockAccessor.GetBlock(c.Pos))) return; if (!w.Do(c, entity)) { if (!c.Done) Give(); return; } if (rock) { Wear(Pickaxe); body.Practise("quarrying"); }
         for (int k = 0; k < Goods.Kinds; k++) { int need = c.Bill[k]; foreach (var s in Pack.Where(s => Goods.Of(s.Itemstack.Collectible) == k).ToList()) { if (need <= 0) break; int n = Math.Min(need, s.StackSize); s.TakeOut(n); s.MarkDirty(); need -= n; } if (k == Goods.Stick && need > 0) foreach (var s in Pack.Where(s => Goods.Of(s.Itemstack.Collectible) == Goods.Log).ToList()) while (need > 0 && !s.Empty) { s.TakeOut(1); s.MarkDirty(); need -= Poles; if (need < 0 && world.GetItem(new AssetLocation("game:stick")) is { } stick) { var left = new ItemStack(stick, -need); if (!entity.TryGiveItemStack(left) || left.StackSize > 0) world.SpawnItemEntity(left, entity.Pos.XYZ); } } }
         if (c.Job == Job.Clear) Sweep(c.Pos.ToVec3d().Add(.5, .5, .5)); body.Practise(Craft_(c.Job)); if (w.Finished) HearthfolkSystem.Of(world)!.Mod.Logger.Notification("{0} at {1} is finished", w.Name, w.At);
     }

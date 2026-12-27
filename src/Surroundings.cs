@@ -9,18 +9,18 @@ using Vintagestory.GameContent;
 namespace Hearthfolk;
 
 /// <summary>What somebody gets out of a block, with bare hands or with a tool. Read from the block's own drops, nutrition and burning properties, so blocks from other mods count too.</summary>
-public readonly record struct Gives(float Satiety, float BurnSeconds, float Work, string? FoodCode, bool Fruits, int Straw = 0, CollectibleObject? Stone = null, bool Tree = false, float Sticks = 0, bool Root = false, CollectibleObject? Seed = null, float Seeds = 0, float Logs = 0, float Stones = 0);
+public readonly record struct Gives(float Satiety, float BurnSeconds, float Work, string? FoodCode, bool Fruits, int Straw = 0, CollectibleObject? Stone = null, bool Tree = false, float Sticks = 0, bool Root = false, CollectibleObject? Seed = null, float Seeds = 0, float Logs = 0, float Stones = 0, int Lode = 0, float Much = 0);
 
 /// <summary>What lies around, remembered per 16x16 patch and looked at again now and then. Everyone shares one look, so a crowd costs no more than one pair of eyes.</summary>
 public class Surroundings(ICoreServerAPI api, Tools tools, Fields fields)
 {
     public const int Patch = 16; const long FreshMs = 60000;
-    class Seen { public long At; public readonly List<BlockPos> Things = [], Fires = []; }
+    class Seen { public long At; public readonly List<BlockPos> Things = [], Fires = [], Grit = []; public readonly List<(BlockPos at, int good)> Lodes = []; }
     readonly Dictionary<(int, int, int), Seen> patches = []; readonly Dictionary<BlockPos, (long who, long until)> taken = [];
     readonly Dictionary<int, Gives[]> tables = []; int looksThisSecond; long second;
 
     /// <summary>What a block gives with this tool in hand, or with none.</summary>
-    public Gives Of(Block b, Item? tool = null) { if (!tables.TryGetValue(tool?.Id ?? 0, out var t)) tables[tool?.Id ?? 0] = t = api.World.Blocks.Select(x => Read(x, tool)).ToArray(); return b.Id < t.Length ? t[b.Id] : default; }
+    public Gives Of(Block b, Item? tool = null) { _ = Sys?.Metal; if (!tables.TryGetValue(tool?.Id ?? 0, out var t)) tables[tool?.Id ?? 0] = t = api.World.Blocks.Select(x => Read(x, tool)).ToArray(); return b.Id < t.Length ? t[b.Id] : default; }
     /// <summary>The best of what they could do with it, going by everything they carry.</summary>
     public Gives Best(Block b, List<Item> held, out Item? with) { with = null; var g = Of(b); foreach (var t in held) { var h = Of(b, t); if (h.Work > 0 && (g.Work <= 0 || h.Tree || h.Straw / h.Work > g.Straw / g.Work || h.Satiety > g.Satiety || h.BurnSeconds / h.Work > g.BurnSeconds / g.Work)) { g = h; with = t; } } return g; }
     bool Any(Block b) => Of(b).Work > 0 || tools.Kinds.Any(k => Of(b, k.Tool).Work > 0);
@@ -45,6 +45,7 @@ public class Surroundings(ICoreServerAPI api, Tools tools, Fields fields)
             var f = fruit.FirstOrDefault(d => d.ResolvedItemstack?.Collectible.NutritionProps != null); if (f == null) return default;
             return new(f.Quantity.avg * f.ResolvedItemstack.Collectible.NutritionProps.Satiety, 0, bush.harvestTime + 1, f.ResolvedItemstack.Collectible.Code.ToString(), true);
         }
+        if (Goods.Lode(b, api.World) is > 0 and var lode) return new(0, 0, 1 + b.Resistance * .7f, null, false, Lode: lode, Much: b.Drops.Where(d => d.ResolvedItemstack?.Collectible is { } c && Goods.Of(c) == lode).Sum(d => d.Quantity.avg * d.ResolvedItemstack.StackSize));
         float speed = tool?.MiningSpeed != null && tool.MiningSpeed.TryGetValue(b.BlockMaterial, out float sp) ? Math.Max(1, sp) : 1;
         // a whole tree comes down with an axe; how much wood is in it shows only by looking at the tree
         if (tool is ItemAxe && b is BlockLog && b.Variant["type"] == "grown") return new(0, Burn(b.Drops?.FirstOrDefault()?.ResolvedItemstack?.Collectible), b.Resistance / speed, null, false, 0, null, true, 6);
@@ -76,7 +77,9 @@ public class Surroundings(ICoreServerAPI api, Tools tools, Fields fields)
             for (int y = top - 1; y <= top + 4; y++)
             {
                 p.Y = y; var b = ba.GetBlock(p); if (b.Id == 0) continue; if (b is not BlockReeds && ba.GetBlock(p, BlockLayersAccess.Fluid).IsLiquid()) continue; // nobody dives for it
-                if (Any(b)) { if (b is not BlockLog || ba.GetBlock(p.DownCopy()) is { BlockMaterial: EnumBlockMaterial.Soil or EnumBlockMaterial.Gravel or EnumBlockMaterial.Sand or EnumBlockMaterial.Stone }) s.Things.Add(p.Copy()); } else if (b.HasBehavior<BlockBehaviorHeatSource>() || b is BlockFirepit) s.Fires.Add(p.Copy());
+                if (y >= top - 1 && y <= top + 1 && s.Grit.Count < 6 && Sys != null && ba.GetBlock(p.UpCopy()) is { Replaceable: >= 6000 } && Sys.Metal.Grit(b) > 0) { s.Grit.Add(p.Copy()); continue; }
+                if (Of(b).Lode is > 0 and var lode) { if (s.Lodes.Count < 24 && ba.GetBlock(p.UpCopy()).Replaceable >= 6000) { s.Lodes.Add((p.Copy(), lode)); s.Things.Add(p.Copy()); } continue; }
+                if (Any(b)) { if (b is not BlockLog || ba.GetBlock(p.DownCopy()) is { BlockMaterial: EnumBlockMaterial.Soil or EnumBlockMaterial.Gravel or EnumBlockMaterial.Sand or EnumBlockMaterial.Stone }) s.Things.Add(p.Copy()); } else if (b.HasBehavior<BlockBehaviorHeatSource>() || b is BlockFirepit) { if (Sys?.Places.All.Any(k => k.Works.Any(w => w is Smithy m && m.Fire.Equals(p))) != true) s.Fires.Add(p.Copy()); }
             }
         }
         return patches[key] = s;
@@ -86,6 +89,9 @@ public class Surroundings(ICoreServerAPI api, Tools tools, Fields fields)
         int x0 = (int)Math.Floor((at.X - range) / Patch), x1 = (int)Math.Floor((at.X + range) / Patch), z0 = (int)Math.Floor((at.Z - range) / Patch), z1 = (int)Math.Floor((at.Z + range) / Patch);
         for (int x = x0; x <= x1; x++) for (int z = z0; z <= z1; z++) yield return Look(x, z, dim);
     }
+    public HearthfolkSystem? Sys;
+    /// <summary>Clay, ore and gravel worth washing that show at the surface about here.</summary>
+    public (IEnumerable<(BlockPos at, int good)> lodes, IEnumerable<BlockPos> grit) Ground(Vec3d at, int range, int dim) { var near = Near(at, range, dim).ToList(); return (near.SelectMany(s => s.Lodes), near.SelectMany(s => s.Grit)); }
     public IEnumerable<BlockPos> Things(Vec3d at, int range, int dim) => Near(at, range, dim).SelectMany(s => s.Things);
     public IEnumerable<BlockEntityFirepit> Fires(Vec3d at, int range, int dim) => Near(at, range, dim).SelectMany(s => s.Fires).Select(p => api.World.BlockAccessor.GetBlockEntity(p)).OfType<BlockEntityFirepit>();
     public void NewFire(BlockPos p) => Look((int)Math.Floor(p.X / (double)Patch), (int)Math.Floor(p.Z / (double)Patch), p.dimension).Fires.Add(p.Copy());

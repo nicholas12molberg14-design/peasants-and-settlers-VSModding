@@ -33,11 +33,11 @@ public partial class AiTaskLive : AiTaskBase
     public AiTaskLive(EntityAgent e, JsonObject task, JsonObject ai) : base(e, task, ai) { body = e.GetBehavior<EntityBehaviorBody>() ?? throw new InvalidOperationException("hearthfolk.live needs hearthfolk.body listed before taskai"); MinCooldownMs = 150; MaxCooldownMs = 700; }
 
     // ---- what I have
-    IEnumerable<ItemSlot> Pack => (entity.GetBehavior<EntityBehaviorVillagerInv>()?.Inventory ?? Enumerable.Empty<ItemSlot>()).Where(s => !s.Empty);
+    internal IEnumerable<ItemSlot> Pack => (entity.GetBehavior<EntityBehaviorVillagerInv>()?.Inventory ?? Enumerable.Empty<ItemSlot>()).Where(s => !s.Empty);
     /// <summary>What a thing is worth keeping when the arms are full.</summary>
     float Keep(ItemStack s)
     {
-        var c = s.Collectible; if (c.Tool is { } k) return Pack.Count(x => x.Itemstack.Collectible.Tool == k) > 1 ? 5 : 1e6f; if (Wanted(c)) return 300; if (Goods.Of(c) is >= Goods.Log and var g && want[g] > 0) return Math.Min(40, s.StackSize) * 9; if (c is ItemTreeSeed) return 14; if (c.NutritionProps == null && Fields.Of(c) is { } p) return Math.Min(12, s.StackSize) * p.Food * .5f;
+        var c = s.Collectible; if (c.Tool is { } k) return Pack.Count(x => x.Itemstack.Collectible.Tool == k) > 1 ? 5 : 1e6f; if (Wanted(c)) return 300; if (Goods.Of(c) is >= Goods.Log and var g && (want[g] > 0 || g >= Goods.Clay)) return Math.Min(40, s.StackSize) * (g >= Goods.Clay ? 40 : 9); if (s.Block == Metal.Pan) return 400; if (c is ItemTreeSeed) return 14; if (c.NutritionProps == null && Fields.Of(c) is { } p) return Math.Min(12, s.StackSize) * p.Food * .5f;
         return FoodIn(s) * Trust(c.Code.ToString()) + RawIn(s) * .7f + Math.Min(2000, FuelIn(s)) * .15f + (c.Code.Path == "stick" ? Math.Min(24, s.StackSize) * 12 : 0) + (Craft.Straw(c.Code.Path) ? Math.Min(24, s.StackSize) * 10 : 0);
     }
     bool Wanted(CollectibleObject stone) => Tools.All.Any(m => m.Stone == stone && !Pack.Any(s => s.Itemstack.Collectible.Tool == m.Kind));
@@ -142,7 +142,7 @@ public partial class AiTaskLive : AiTaskBase
 
         if (place != null)
         {
-            Toil(ref best, place, here, dark); stickWorth = Math.Max(stickWorth, want[Goods.Stick]); strawWorth = Math.Max(strawWorth, want[Goods.Straw]); want[Goods.Stick] = stickWorth; want[Goods.Straw] = strawWorth; Store(ref best, place, full, food, raw); Talk(ref best, place); Watch(ref best, place, dark); Replant(ref best, place);
+            Forge(ref best, place, here, dark, GameMath.Clamp(.1f + full * 2.2f, .1f, 1)); Toil(ref best, place, here, dark); stickWorth = Math.Max(stickWorth, want[Goods.Stick]); strawWorth = Math.Max(strawWorth, want[Goods.Straw]); want[Goods.Stick] = stickWorth; want[Goods.Straw] = strawWorth; Store(ref best, place, full, food, raw); Talk(ref best, place); Watch(ref best, place, dark); Replant(ref best, place);
             // a dry bed with a roof over it, if it is warmer there than by the fire
             if (body.Tired > .3f && Places.Bed(place, body) is { } mine && !Hopeless(mine)) { var spot = mine.ToVec3d().Add(.5, 0, .5); Offer(ref best, new("sleeping", Sleepy(dark) * (body.FeltAt(spot) > 5 ? 1.45f : .7f), spot, .8f, 600, "sleep", null) { Until = Woken }); }
         }
@@ -161,7 +161,7 @@ public partial class AiTaskLive : AiTaskBase
         float Sown(Plant p, Plot at) => Fields.Yields(p, at.Pos, at.Moist, at.Left[(int)p.Eats]) * Future;
         float SeedWorth(CollectibleObject c) { if (worthOf.TryGetValue(c, out float v)) return v; var p = Fields.Of(c); var at = plots.FirstOrDefault(); return worthOf[c] = p == null ? 0 : (at != null ? Sown(p, at) : Fields.Yields(p, here.AsBlockPos, .5f, 50) * Future * .7f) * .6f / (1 + unsown / 4f); }
         // nobody can use more of a tree than the fire takes in a night
-        float Worth(Gives g, BlockPos p, float walk) { if (g.Tree) { if (freshWorth <= 0 && stickWorth <= 0 && want[Goods.Log] <= 0) return 0; if (roof != null && p.DistanceTo(roof) < 7) return 0; int n = Around.Trunk(p); g = g with { BurnSeconds = Math.Min(700, g.BurnSeconds * n), Work = 2 + g.Work * n * .6f, Logs = n, Sticks = g.Sticks + (place?.Wood is { } own && p.DistanceTo(own) < 20 ? 1 : 0) }; } return (Good(g) + g.BurnSeconds * 3.5f * freshWorth + g.Sticks * stickWorth / (1 + twigs / 3) + g.Straw * strawWorth + (g.Tree ? Math.Min(8, g.Logs) * want[Goods.Log] : 0) + Math.Min(4, g.Stones) * want[Goods.Stone] + (g.Seed == null ? 0 : g.Seeds * SeedWorth(g.Seed))) * seen / (walk + g.Work + 1.5f) * 6; }
+        float Worth(Gives g, BlockPos p, float walk) { if (g.Tree) { if (freshWorth <= 0 && stickWorth <= 0 && want[Goods.Log] <= 0) return 0; if (roof != null && p.DistanceTo(roof) < 7) return 0; int n = Around.Trunk(p); g = g with { BurnSeconds = Math.Min(700, g.BurnSeconds * n), Work = 2 + g.Work * n * .6f, Logs = n, Sticks = g.Sticks + (place?.Wood is { } own && p.DistanceTo(own) < 20 ? 1 : 0) }; } return (Good(g) + g.BurnSeconds * 3.5f * freshWorth + g.Sticks * stickWorth / (1 + twigs / 3) + g.Straw * strawWorth + (g.Tree ? Math.Min(8, g.Logs) * want[Goods.Log] : 0) + Math.Min(4, g.Stones) * want[Goods.Stone] + g.Much * want[g.Lode] * (g.Lode > 0 ? 1 : 0) + (g.Seed == null ? 0 : g.Seeds * SeedWorth(g.Seed))) * seen / (walk + g.Work + 1.5f) * 6; }
         // most of what is about is the same few things over and over, and one look at the kind says whether this one could beat what they have found already
         var kinds = new Dictionary<int, (float good, float work, (float good, float work)[] if_)>();
         foreach (var p in Around.Things(here, 34, dim))
@@ -210,7 +210,7 @@ public partial class AiTaskLive : AiTaskBase
             int hoe = plant.Tilled && !spot.Tilled && !held.Any(t => t.Tool == EnumTool.Hoe) ? lacking.FindIndex(m => m.Kind == EnumTool.Hoe) : -1; if (hoe >= 0) { would[hoe] = Math.Max(would[hoe], sv); continue; } if (plant.Tilled && !spot.Tilled && !held.Any(t => t.Tool == EnumTool.Hoe)) continue;
             Offer(ref best, new(plant.Tilled ? "sowing" : "planting", sv / body.Slow("growing"), spot.Pos.ToVec3d().Add(.5, 0, .5), 2.2f, (plant.Tilled && !spot.Tilled ? 5 : 2.5f) * body.Slow("growing"), "gather", () => Sow(spot, plant, slot), spot.Pos));
         }
-        if (near != null) Offer(ref best, new(gives.Tree ? "felling a tree" : gives.FoodCode != null && gives.Satiety * foodWorth > gives.BurnSeconds * 3.5f * freshWorth ? "gathering food" : gives.Straw > 0 ? "pulling grass" : "gathering wood", bw, near.ToVec3d().Add(.5, 0, .5), 2.4f, gives.Work, gives.Tree ? "work" : "gather", () => Pick(near), near));
+        if (near != null) Offer(ref best, new(gives.Tree ? "felling a tree" : gives.FoodCode != null && gives.Satiety * foodWorth > gives.BurnSeconds * 3.5f * freshWorth ? "gathering food" : gives.Lode == Goods.Clay ? "digging clay" : gives.Lode == Goods.Ore ? "picking up ore" : gives.Straw > 0 ? "pulling grass" : "gathering wood", bw, near.ToVec3d().Add(.5, 0, .5), 2.4f, gives.Work, gives.Tree ? "work" : "gather", () => Pick(near), near));
         if (place != null && place.Threat(cal.TotalDays) + body.Fear * 2 is > .2f and var scared) for (int k = 0; k < would.Length; k++) if (Game.Flies(lacking[k].Tool) != null) would[k] = Math.Max(would[k], bw + 1 + 1.5f * Math.Min(4, scared));
         // ---- a tool is worth what it would add to the next stretch of work, against the time it takes to find a stone and strike it
         for (int k = 0; k < would.Length; k++)
@@ -343,12 +343,12 @@ public partial class AiTaskLive : AiTaskBase
         entity.TryGiveItemStack(s); if (s.StackSize <= 0) it.Die(EnumDespawnReason.PickedUp); else it.WatchedAttributes.MarkAllDirty();
     }
     /// <summary>The best armful for this fire. A pit holds one kind of fuel, so another kind only goes on if it beats what lies there.</summary>
-    ItemSlot? Fits(BlockEntityFirepit f) => Pack.Where(s => FuelIn(s.Itemstack) > 0 && (f.fuelSlot.Empty || s.Itemstack.Collectible == f.fuelStack.Collectible || FuelIn(s.Itemstack) > 1.5f * FuelIn(f.fuelStack))).MaxBy(s => FuelIn(s.Itemstack));
+    ItemSlot? Fits(BlockEntityFirepit f) => Pack.Where(s => FuelIn(s.Itemstack) > 0 && (f.fuelSlot.Empty || s.Itemstack.Collectible == f.fuelStack.Collectible && f.fuelStack.StackSize < s.Itemstack.Collectible.MaxStackSize || s.Itemstack.Collectible != f.fuelStack.Collectible && FuelIn(s.Itemstack) > 1.5f * FuelIn(f.fuelStack))).MaxBy(s => FuelIn(s.Itemstack));
     void Feed(BlockEntityFirepit f)
     {
         if (Fits(f) is not { } s) return; body.Hearth = f.Pos.Copy();
         if (!f.fuelSlot.Empty && s.Itemstack.Collectible != f.fuelStack.Collectible) { var old = f.fuelSlot.TakeOutWhole(); if (!entity.TryGiveItemStack(old) || old.StackSize > 0) world.SpawnItemEntity(old, entity.Pos.XYZ); }
-        s.TryPutInto(world, f.fuelSlot, s.StackSize); s.MarkDirty(); f.MarkDirty(true);
+        var op = new ItemStackMoveOperation(world, EnumMouseButton.Left, 0, EnumMergePriority.DirectMerge, s.StackSize); string what = $"{s.Itemstack}/{f.fuelStack}"; if (s.TryPutInto(f.fuelSlot, ref op) == 0) { Ends[what] = Ends.GetValueOrDefault(what) + 1; Give(); } s.MarkDirty(); f.MarkDirty(true);
     }
     // left to itself the game will not put a cold thing with a hot one
     void AddTo(BlockEntityFirepit f, ItemSlot raw) { var op = new ItemStackMoveOperation(world, EnumMouseButton.Left, 0, EnumMergePriority.DirectMerge, raw.StackSize); raw.TryPutInto(f.inputSlot, ref op); raw.MarkDirty(); f.MarkDirty(true); }
