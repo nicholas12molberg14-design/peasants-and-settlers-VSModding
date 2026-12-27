@@ -161,10 +161,15 @@ public partial class AiTaskLive : AiTaskBase
         float SeedWorth(CollectibleObject c) { if (worthOf.TryGetValue(c, out float v)) return v; var p = Fields.Of(c); var at = plots.FirstOrDefault(); return worthOf[c] = p == null ? 0 : (at != null ? Sown(p, at) : Fields.Yields(p, here.AsBlockPos, .5f, 50) * Future * .7f) * .6f / (1 + unsown / 4f); }
         // nobody can use more of a tree than the fire takes in a night
         float Worth(Gives g, BlockPos p, float walk) { if (g.Tree) { if (freshWorth <= 0 && stickWorth <= 0 && want[Goods.Log] <= 0) return 0; if (roof != null && p.DistanceTo(roof) < 7) return 0; int n = Around.Trunk(p); g = g with { BurnSeconds = Math.Min(700, g.BurnSeconds * n), Work = 2 + g.Work * n * .6f, Logs = n }; } return (Good(g) + g.BurnSeconds * 3.5f * freshWorth + g.Sticks * stickWorth / (1 + twigs / 3) + g.Straw * strawWorth + (g.Tree ? Math.Min(8, g.Logs) * want[Goods.Log] : 0) + Math.Min(4, g.Stones) * want[Goods.Stone] + (g.Seed == null ? 0 : g.Seeds * SeedWorth(g.Seed))) * seen / (walk + g.Work + 1.5f) * 6; }
+        // most of what is about is the same few things over and over, and one look at the kind says whether this one could beat what they have found already
+        var kinds = new Dictionary<int, (float good, float work, (float good, float work)[] if_)>();
         foreach (var p in Around.Things(here, 34, dim))
         {
             var block = ba.GetBlock(p); double dx = p.X + .5 - here.X, dy = p.Y - here.Y, dz = p.Z + .5 - here.Z; if (dx * dx + dz * dz > 34 * 34) continue; float walk = (float)Math.Sqrt(dx * dx + dy * dy * 6 + dz * dz) / BlocksPerSecond * (1 + .5f * Math.Min(3, baffled)); // whoever keeps finding no way there tries nearer by
-            var g = Around.Here(p, block, Around.Best(block, held, out _)); bool Out() => !Around.Free(p, entity.EntityId) || Hopeless(p) || world.Claims.Get(p)?.Length > 0;
+            if (kinds.TryGetValue(block.Id, out var kind_)) { bool dull = kind_.good / (walk + kind_.work) <= bw; for (int k = 0; k < would.Length && dull; k++) dull = kind_.if_[k].good / (walk + kind_.if_[k].work) <= would[k]; if (dull) continue; }
+            var g = Around.Here(p, block, Around.Best(block, held, out _));
+            if (!kinds.ContainsKey(block.Id) && block is not (BlockCrop or BlockLog) && !g.Fruits && (g.Stone == null || lacking.Count == 0)) { (float, float) Of_(Gives x) => x.Work > 0 && !x.Tree ? (Worth(x, p, 0) * (x.Work + 1.5f), x.Work + 1.5f) : (x.Tree ? 1e9f : 0, 1); var (a, b) = Of_(g); kinds[block.Id] = (a, b, lacking.Select(l => Of_(Around.Of(block, l.Tool))).ToArray()); }
+            bool Out() => !Around.Free(p, entity.EntityId) || Hopeless(p) || world.Claims.Get(p)?.Length > 0;
             // what this would be worth to them if they had the tool for it
             for (int k = 0; k < would.Length; k++) { var h = Around.Of(block, lacking[k].Tool); if (h.Work > 0 && (h.Tree || h.Straw != g.Straw || h.Satiety > g.Satiety) && Worth(h, p, walk) > would[k]) would[k] = Math.Max(would[k], Worth(h, p, walk * Round(p.ToVec3d()))); if (g.Stone != null && (stones[k].at == null || walk < stones[k].time) && Strikes(lacking[k].Kind, g.Stone) != null && !Out() && walk * Round(p.ToVec3d()) is var way && (stones[k].at == null || way < stones[k].time)) stones[k] = (p, way); }
             // a cutting is a second thing a bush can give, and picking it bare is no reason not to
@@ -224,7 +229,7 @@ public partial class AiTaskLive : AiTaskBase
         foreach (var e in world.GetEntitiesAround(here, 12, 4, e => e is EntityItem { Itemstack: not null }))
         {
             var s = ((EntityItem)e).Itemstack; float v = ((FoodIn(s) * Trust(s.Collectible.Code.ToString()) + .7f * RawIn(s)) * Math.Max(foodWorth, .02f) + FuelIn(s) * Math.Max(fuelWorth, .01f) + (Goods.Of(s.Collectible) is >= 0 and var good ? Math.Min(12, s.StackSize) * want[good] : 0) + (s.Collectible is ItemTreeSeed && place != null && !Pack.Any(x => x.Itemstack.Collectible is ItemTreeSeed) ? 2 : 0) + (s.Collectible.NutritionProps == null && Fields.Of(s.Collectible) != null ? s.StackSize * SeedWorth(s.Collectible) : 0)) / (Walk(e.Pos.XYZ) + 1) * 6; var at = e.Pos.AsBlockPos; if (v <= 0 || !Room(s, out _) || e.Pos.Y > ba.GetTerrainMapheightAt(at) + 3.2) continue; // caught in a tree
-            if (Around.Free(at, entity.EntityId)) Offer(ref best, new("picking up", v, e.Pos.XYZ, 1.6f, .7f, "gather", () => Sweep(e.Pos.XYZ), at));
+            if (Around.Free(at, entity.EntityId)) Offer(ref best, new("picking up", v, e.Pos.XYZ, 1.6f, .7f, "gather", () => { if (Sweep(e.Pos.XYZ) == 0) Give(); }, at));
         }
         // ---- somebody nearby with more than they need
         float mine_ = full * (hunger?.MaxSaturation ?? 1500) + food; if (full < .45f && food < 80) foreach (var e in world.GetEntitiesAround(here, 24, 8, e => e != entity && e.Alive && e.HasBehavior<EntityBehaviorBody>()))
@@ -326,7 +331,7 @@ public partial class AiTaskLive : AiTaskBase
         if (Room(s, out var drop) && drop != null) { world.SpawnItemEntity(drop.TakeOutWhole(), entity.Pos.XYZ.Add(0, .3, 0)); drop.MarkDirty(); } if (!entity.TryGiveItemStack(s) || s.StackSize > 0) world.SpawnItemEntity(s, entity.Pos.XYZ);
     }
     /// <summary>Gathers up what lies within arm's reach, not one stick at a time.</summary>
-    void Sweep(Vec3d at) { foreach (var e in world.GetEntitiesAround(at, 2.2f, 1.6f, e => e is EntityItem)) PickUp(e); }
+    int Sweep(Vec3d at) { int n = 0; foreach (var e in world.GetEntitiesAround(at, 2.2f, 1.6f, e => e is EntityItem)) { int had = ((EntityItem)e).Itemstack?.StackSize ?? 0; PickUp(e); if (!e.Alive || ((EntityItem)e).Itemstack?.StackSize != had) n++; } return n; }
     void PickUp(Entity e)
     {
         if (e is not EntityItem { Alive: true, Itemstack: { } s } it) return; if (FoodIn(s) <= 0 && RawIn(s) <= 0 && FuelIn(s) <= 0 && !Craft.Straw(s.Collectible.Code.Path) && s.Collectible.Tool == null && !Wanted(s.Collectible) && Fields.Of(s.Collectible) == null && !(Goods.Of(s.Collectible) is >= 0 and var good && want[good] > 0) && !(s.Collectible is ItemTreeSeed && Place != null)) return;

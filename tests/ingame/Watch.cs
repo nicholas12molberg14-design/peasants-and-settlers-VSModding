@@ -65,7 +65,7 @@ public class Watch : ModSystem
     {
         if (Env("FOLK_RAID", 0) is not (> 0 and var n)) return; double next = -1; var c = api.World.Calendar; api.Event.RegisterGameTickListener(_ =>
         {
-            if (next < 0) next = Math.Floor(c.TotalDays) + 22.5 / 24; if (c.TotalDays < next) return; next += 1; var o = P.All.OrderByDescending(p => p.People.Count).FirstOrDefault()?.Centre ?? at.AsBlockPos; var t = api.World.GetEntityType(new AssetLocation("game:drifter-normal"));
+            if (next < 0) next = Math.Floor(c.TotalDays) + 22.5 / 24; if (c.TotalDays < next) return; next = Math.Floor(c.TotalDays) + 22.5 / 24 + (c.HourOfDay > 22 ? 1 : 0); var o = P.All.OrderByDescending(p => p.People.Count).FirstOrDefault()?.Centre ?? at.AsBlockPos; var t = api.World.GetEntityType(new AssetLocation("game:drifter-normal"));
             for (int i = 0; i < n; i++) { int x = o.X + 15 + i % 3 * 2, z = o.Z - 13 - i / 3 * 2; var e = api.World.ClassRegistry.CreateEntity(t); e.Pos.SetPos(x + .5, P.Yard.Ground(x, z, 0) + 1.1, z + .5); api.World.SpawnEntity(e); foreach (var gone in e.SidedProperties.Behaviors.OfType<EntityBehaviorDespawn>().ToList()) e.RemoveBehavior(gone); } Say($"raid: {n} drifters at 15,-13 from the fire");
         }, 3000);
     }
