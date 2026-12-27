@@ -20,6 +20,8 @@ public class Settling(ICoreServerAPI api, HearthfolkSystem sys)
     public BlockPos? Best(BlockPos from, out string why)
     {
         int dim = from.dimension; var (all, _) = sys.Around.Ground(from.ToVec3d(), Look + 32, dim, Loaded); var near = Errands.Select(e => all.Where(l => l.good == e.good).Select(l => l.at).ToList()).ToArray(); var food = sys.Around.Forage(from.ToVec3d(), Look + 32, dim, Loaded).Where(f => f.at != null && f.food > 0).ToList();
+        // whatever charges at people and lives there already has the better claim
+        var beasts = api.World.GetEntitiesAround(from.ToVec3d(), Look + 60, 60, AiTaskLive.Bites).Select(e => (at: e.Pos.AsBlockPos, bad: Beasts.Comes(e) * Beasts.Bite(e))).Where(b => b.bad > 0).ToList();
         BlockPos? best = null; float bv = float.MinValue, stay = float.MinValue; why = ""; for (int x = -Look; x <= Look; x += Step) for (int z = -Look; z <= Look; z += Step)
         {
             var p = from.AddCopy(x, 0, z); double way = Math.Sqrt(x * x + z * z); if (way > Look || !Loaded(p)) continue; p.Y = Yard.Ground(p.X, p.Z, dim) + 1; if (!sys.Footing.Stand(p) || Ba.GetBlock(p, BlockLayersAccess.Fluid).Id != 0 || api.World.Claims.Get(p)?.Length > 0) continue;
@@ -30,8 +32,8 @@ public class Settling(ICoreServerAPI api, HearthfolkSystem sys)
                 if (Ba.GetBlock(q) is { } g && g.Code.PathStartsWith("soil") && g.Variant["fertility"] is { } kind && BlockEntitySoilNutrition.Fertilities.TryGetValue(kind, out float rich)) soil += Math.Min(1, rich / 50);
             }
             float flat = level / (float)seen, till = soil / seen; if (flat < .4f) continue; float walking = 0; string far = ""; for (int i = 0; i < Errands.Length; i++) { float d = Missing; foreach (var l in near[i]) d = Math.Min(d, (float)l.DistanceTo(p)); walking += Errands[i].trips * d; far += $" {(Errands[i].good == Goods.Water ? "water" : Goods.Names[Errands[i].good])} {d:0}"; }
-            float wild = food.Where(f => f.at!.DistanceTo(p) < 48).Sum(f => f.food), v = -walking + 700 * flat + 900 * till + 500 * Math.Min(1, wild / 15000) - 3 * (float)way; if (x == 0 && z == 0) stay = v;
-            if (v > bv) { bv = v; best = p; why = $"{x},{z}:{far}, level {flat:0.00}, soil {till:0.00}, wild food {wild:0}, worth {v:0}"; }
+            float wild = food.Where(f => f.at!.DistanceTo(p) < 48).Sum(f => f.food), v = -walking + 700 * flat + 900 * till + 500 * Math.Min(1, wild / 15000) - 3 * (float)way; float risk = beasts.Sum(b => b.bad * (float)Math.Exp(-Math.Pow(b.at.DistanceTo(p) / 45, 2))); v -= 10 * risk; if (x == 0 && z == 0) stay = v;
+            if (v > bv) { bv = v; best = p; why = $"{x},{z}:{far}, level {flat:0.00}, soil {till:0.00}, wild food {wild:0}, danger {risk:0} of {beasts.Sum(b => b.bad):0}, worth {v:0}"; }
         }
         why += $" against {stay:0} for staying"; return bv > stay + 100 ? best : null;
     }
