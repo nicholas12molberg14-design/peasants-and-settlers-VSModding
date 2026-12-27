@@ -214,7 +214,9 @@ public partial class AiTaskLive : AiTaskBase
             }
             // what lives off their beds is seen off, and whoever has a spear to throw does not spare it
             float pays = Pays(e), robs = pays > 0 ? Beasts.Robs(e, Fields) : 0;
-            if (robs > 0) Offer(ref best, new("driving off an animal", Heart * robs * Math.Max(Future, .5f * foodWorth) * pays * seen / (way + 2) * 6, at, 4, .5f, "", () => missed[e.EntityId] = world.ElapsedMilliseconds + 30000) { Prey = e });
+            // seen off, it is back in an hour or two; brought down, it eats nothing more
+            if (robs > 0 && !(place?.Shooed.TryGetValue(e.EntityId, out double back) == true && back > cal.TotalHours)) Offer(ref best, new("driving off an animal", Heart * robs / 12 * Math.Max(Future, .5f * foodWorth) * pays * seen / (way + 2) * 6, at, 4, .5f, "", () => { if (place != null) place.Shooed[e.EntityId] = cal.TotalHours + 1; }) { Prey = e });
+            flesh += robs * Heart * Math.Max(Future, .5f * foodWorth) * seen;
             flesh *= pays * Math.Max(robs > 0 ? 1 : Game.Spare(e), Math.Clamp((.2f - full) / .2f, 0, 1)) /* only the starving take the last of a herd */; if (flesh <= 0) continue; float tough = e.GetBehavior<EntityBehaviorHealth>()?.Health ?? 1, far = GameMath.Clamp(meat.Shy + 1, 4, 12), hand = body.Practice("throwing");
             float Hunt(Item spear) => flesh * .7f / (way + (float)(Math.Ceiling(tough / Math.Max(.1f, Game.Hits(spear))) * 12 / Game.Chance(e, far, hand)) + meat.Cutting) * 6;
             if (held.Find(t => Game.Flies(t) != null) is { } mine) Offer(ref best, new("hunting", Hunt(mine), at, far, .6f, "throw", () => Throw(e)) { Prey = e }); else for (int k = 0; k < would.Length; k++) if (Game.Flies(lacking[k].Tool) != null) would[k] = Math.Max(would[k], Hunt(lacking[k].Tool));
