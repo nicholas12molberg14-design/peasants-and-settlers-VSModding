@@ -6,7 +6,7 @@ The code calls itself `hearthfolk` until the name is settled. `tools/rename.sh <
 
 ## What works so far
 
-Seven people with nothing. They forage, learn which mushrooms hurt, fetch wood, light a fire, sit by it, sleep, share food and can die.
+Seven people with nothing but what they know. They come from a settled country of the early Renaissance and have forgotten none of it. What they lack is tools, materials and hands. They forage, fetch wood, light a fire, sit by it, sleep, share food and can die.
 
 They also build. Nobody has a plan of a hut. The people at one fire know where the wind and the wet get at the places they sit and sleep, and that gives the shelter its shape: how far round the fire it goes, how steep it stands and how far it reaches overhead. It is one continuous form, bent poles with rods woven through them, thatched with pulled grass, or with leafy boughs where no grass grows, in whatever wood is nearby. It is cut into ordinary chiselled blocks only when it is built. The next piece of work goes where it keeps out the most, frame first, then thatch from the ground up.
 
@@ -26,7 +26,7 @@ Nobody follows a schedule. Whenever someone is free they compare everything in r
 
 | File | What it holds |
 | --- | --- |
-| `src/EntityBehaviorBody.cs` | Warmth, tiredness, and what a person has learned about food |
+| `src/EntityBehaviorBody.cs` | Warmth, tiredness, and what a person knows about food |
 | `src/Surroundings.cs` | What lies around, shared by everyone so a crowd costs little |
 | `src/Shelter.cs` | Where the weather gets in, and which piece of work would stop the most of it |
 | `src/Hood.cs` | The shape of a shelter, from the people, the wind and the wet |
