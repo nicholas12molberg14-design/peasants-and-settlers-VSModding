@@ -181,7 +181,7 @@ public class Footing(ICoreAPI api)
             {
                 var s = w.At.AddCopy(x, y, z); if (x == 0 && z == 0 || x * x + y * y + z * z > 20 || !soft(s) || !Open(s.UpCopy())) continue; var top = s.UpCopy(); double v = w.At.DistanceTo(s) * .1; if (cuts.Contains(s)) v -= 10;
                 else if (columns.Contains((s.X, s.Z))) continue;
-                else if (cells.Contains(top)) { if (!clear(top) || Beside(top, cells).Any(n => n.Y == top.Y + 1 && !Beside(n, cells).Any(m => !m.Equals(top) && m.Y >= n.Y - 1))) continue; v += 5 + 3 * Math.Abs(top.Y - floor); }
+                else if (cells.Contains(top)) { if (cells.Count < 10 /* the floor of a crack only goes round and round */ || !clear(top) || Beside(top, cells).Any(n => n.Y == top.Y + 1 && !Beside(n, cells).Any(m => !m.Equals(top) && m.Y >= n.Y - 1))) continue; v += 5 + 3 * Math.Abs(top.Y - floor); }
                 else if (!BlockFacing.HORIZONTALS.Any(f => Open(s.AddCopy(f)))) continue;
                 from.Add((v, s));
             }
@@ -199,6 +199,8 @@ public class Footing(ICoreAPI api)
     }
     /// <summary>For the test: the work that is left.</summary>
     public string Tell(Vec3d o) => $"{maroon.Count} cut off; " + (plan is not { } p ? Looked : Looked + ", left: " + string.Join(" ", p.work.Select(w => $"{(w.Jump != null ? "jump" : w.Cut ? "cut" : "pile")} {w.At.X - o.X:0},{w.At.Y - o.Y:0},{w.At.Z - o.Z:0}")));
+    /// <summary>Whether a spot can be got at by somebody who is shut in, without getting out first.</summary>
+    public bool Within(BlockPos me, BlockPos at) => Foot(me) is not { } f || Pocket(f) is not { } cells || cells.Contains(at) || Spot(at) is { } s && cells.Contains(s) || BlockFacing.HORIZONTALS.Any(q => Spot(at.AddCopy(q)) is { } b && cells.Contains(b));
     public bool ShutIn(BlockPos me) => Foot(me) is { } at && Pocket(at) != null;
     void Cut(BlockPos p) { var up = p.UpCopy(); if (Ba.GetBlock(up).Id != 0 && Open(up)) Ba.BreakBlock(up, null); Ba.SetBlock(0, p); Ba.TriggerNeighbourBlockUpdate(p); }
     /// <summary>Anybody standing where the earth goes ends up on top of it.</summary>
