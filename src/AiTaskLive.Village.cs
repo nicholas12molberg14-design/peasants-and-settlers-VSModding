@@ -85,6 +85,16 @@ public partial class AiTaskLive
         float full = Math.Min(thirsty, can.CapacitySeconds / Pour); if (well != null) Offer(ref best, new("fetching water", all / thirsty * full * 6 * seen / (2 * Walk(well.ToVec3d()) * Round(well.ToVec3d()) + full * (Pour + 2)), well.ToVec3d().Add(.5, 0, .5), 3.2f, 2, "gather", () => { can.SetRemainingWateringSeconds(slot.Itemstack, can.CapacitySeconds); slot.MarkDirty(); world.PlaySoundAt(new AssetLocation("game:sounds/block/water"), entity, null, true, 16); }) { Search = 9000 });
     }
 
+    /// <summary>Water in the ground among the beds keeps them wet for as long as it lies there, which no can does. Whoever has a bucket digs one block where it reaches the most dry beds, and tips it in.</summary>
+    void Irrigate(ref Act? best, Vec3d here, Place place, float foodWorth, float seen)
+    {
+        if (Pack.FirstOrDefault(s => s.Itemstack.Block is BlockBucket) is not { } slot || world.GetItem(new AssetLocation("game:waterportion")) is not { } water) return; var pail = (BlockBucket)slot.Itemstack.Block;
+        if (Fields.Pond(place.Centre) is not var (spot, gain) || Hopeless(spot) || !Around.Free(spot, entity.EntityId)) return; float worth = Heart * gain * Math.Max(Future, .5f * foodWorth) * 6 * seen; var at = spot.ToVec3d().Add(.5, 1, .5);
+        if (pail.GetCurrentLitres(slot.Itemstack) >= pail.CapacityLitres) { Offer(ref best, new("digging a pond", worth / (Walk(at) + 8), at, 2.4f, 7, "gather", () => { if (slot.Empty || !Fields.Flood(spot)) return; Sweep(at); pail.SetContent(slot.Itemstack, null); slot.MarkDirty(); world.PlaySoundAt(new AssetLocation("game:sounds/block/water"), entity, null, true, 16); }, spot)); return; }
+        BlockPos? well = null; double wd = 1e9; foreach (var l in place.Lodes) if (l.Value == Goods.Water && !Hopeless(l.Key) && l.Key.DistanceTo(here.AsBlockPos) is var d && d < wd) { wd = d; well = l.Key; }
+        if (well != null) Offer(ref best, new("fetching water", worth / (2 * Walk(well.ToVec3d()) * Round(well.ToVec3d()) + 10), well.ToVec3d().Add(.5, 0, .5), 3.2f, 2, "gather", () => { if (slot.Empty) return; pail.SetContent(slot.Itemstack, new ItemStack(water, (int)(pail.CapacityLitres * (BlockLiquidContainerBase.GetContainableProps(new ItemStack(water))?.ItemsPerLitre ?? 100)))); slot.MarkDirty(); world.PlaySoundAt(new AssetLocation("game:sounds/block/water"), entity, null, true, 16); }) { Search = 9000 });
+    }
+
     /// <summary>How much of themselves they can give to what will only feed them later. Whoever is starving looks for food.</summary>
     float Heart => entity.GetBehavior<EntityBehaviorHunger>() is { } h ? GameMath.Clamp(.02f + (h.Saturation / h.MaxSaturation + Math.Min(1, Food / 600)) * 2.2f, .02f, 1) : 1;
     /// <summary>Putting food by, and going to it when there is nothing in hand.</summary>
@@ -121,10 +131,10 @@ public partial class AiTaskLive
         Offer(ref best, new("putting things by", 60f / (Walk(at) + 6), at, 1.2f, 3, "work", () => { foreach (var s in spare) foreach (var b in Of_(near)) { if (s.Empty) break; if (Slot(b, s.Itemstack) is not { } to) continue; s.TryPutInto(world, to, s.StackSize); s.MarkDirty(); to.MarkDirty(); b.MarkDirty(true); } place.Counted = -99999999; }));
     }
     /// <summary>Whoever has the lid off throws out what has rotted.</summary>
-    void Turn(Work h) { foreach (var b in h.Boxes.Select(b => world.BlockAccessor.GetBlockEntity(b)).OfType<BlockEntityContainer>()) foreach (var s in b.Inventory) if (Surroundings.Rotten(s)) { world.SpawnItemEntity(s.TakeOutWhole(), entity.Pos.XYZ); s.MarkDirty(); b.MarkDirty(true); } }
+    void Turn(Work h) { foreach (var b in h.Boxes.Select(b => world.BlockAccessor.GetBlockEntity(b)).OfType<BlockEntityContainer>()) foreach (var s in b.Inventory) if (s.Itemstack is { StackSize: <= 0 }) s.Itemstack = null; else if (Surroundings.Rotten(s)) { world.SpawnItemEntity(s.TakeOutWhole(), entity.Pos.XYZ); s.MarkDirty(); b.MarkDirty(true); } }
     /// <summary>How many hours until something in there goes off.</summary>
     float Soonest(Work h) => h.Boxes.Select(b => world.BlockAccessor.GetBlockEntity(b)).OfType<BlockEntityContainer>().SelectMany(b => b.Inventory.Where(Edible)).Select(s => Math.Min(400, Surroundings.Left(world, s))).DefaultIfEmpty(400).Min();
-    bool Edible(ItemSlot s) => !s.Empty && (FoodIn(s.Itemstack) > 0 && body.Knows(s.Itemstack.Collectible.Code.ToString()) >= 0 || RawIn(s.Itemstack) > 0);
+    bool Edible(ItemSlot s) => !s.Empty && s.StackSize > 0 && (FoodIn(s.Itemstack) > 0 && body.Knows(s.Itemstack.Collectible.Code.ToString()) >= 0 || RawIn(s.Itemstack) > 0);
     static ItemSlot? Slot(BlockEntityContainer b, ItemStack s)
     {
         if (b is BlockEntityCrate && b.Inventory.FirstOrDefault(x => !x.Empty) is { } other && other.Itemstack.Collectible != s.Collectible) return null;
@@ -149,7 +159,7 @@ public partial class AiTaskLive
     {
         OpenDoor(h); Turn(h); float need = 1000; foreach (var (b, s) in h.Boxes.Select(b => world.BlockAccessor.GetBlockEntity(b)).OfType<BlockEntityContainer>().SelectMany(b => b.Inventory.Where(Edible).Select(s => (b, s))).OrderBy(x => Surroundings.Left(world, x.s)).ToList()) // whichever jar it is in
         {
-            if (need <= 0) return; float each = Math.Max(1, (FoodIn(s.Itemstack) + RawIn(s.Itemstack)) / s.StackSize); var got = s.TakeOut(Math.Min(s.StackSize, (int)Math.Ceiling(need / each))); need -= got.StackSize * each; if (!entity.TryGiveItemStack(got) || got.StackSize > 0) { Slot(b, got)?.Itemstack?.SetFrom(got); if (got.StackSize > 0) world.SpawnItemEntity(got, entity.Pos.XYZ); need = 0; } s.MarkDirty(); b.MarkDirty(true);
+            if (need <= 0) return; float each = Math.Max(1, (FoodIn(s.Itemstack) + RawIn(s.Itemstack)) / s.StackSize); var got = s.TakeOut(Math.Min(s.StackSize, (int)Math.Ceiling(need / each))); need -= got.StackSize * each; entity.TryGiveItemStack(got); if (got.StackSize > 0) /* hands full: the rest goes back where it was */ { if (s.Empty) s.Itemstack = got; else s.Itemstack.StackSize += got.StackSize; need = 0; } s.MarkDirty(); b.MarkDirty(true);
         }
         if (Place is { } p) p.Counted = -99999999;
     }

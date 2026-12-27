@@ -101,6 +101,28 @@ public class Fields(ICoreServerAPI api)
         foreach (var up in ours) if (up.dimension == hearth.dimension && up.DistanceTo(hearth) is var way && way < 90 && !found.Any(f => f.p.Pos.Equals(up)) && Fit(up.DownCopy(), out bool dug, out var rest) && dug) { float moist = (Ba.GetBlockEntity(up.DownCopy()) as BlockEntityFarmland)?.MoistureLevel ?? .5f; found.Add((new(up.Copy(), true, Math.Max(.4f, moist), rest), Rate(Math.Max(.4f, moist), rest.Max()) * 1.6f / (1 + way / 30))); }
         var plots = found.OrderByDescending(f => f.s).Take(16).Select(f => f.p).ToList(); land[hearth.Copy()] = (now + 40000, plots); return plots;
     }
+    readonly Dictionary<BlockPos, (long until, (BlockPos, float)? spot)> ponds = [];
+    /// <summary>Where one block of water would do the beds of a village the most good, and how much food's worth of growing that is over the next days. The game wets a bed by how near water lies in the same layer of ground, up to three blocks off.</summary>
+    public (BlockPos spot, float gain)? Pond(BlockPos centre)
+    {
+        long now = api.World.ElapsedMilliseconds; if (ponds.TryGetValue(centre, out var known) && known.until > now) return known.spot; var good = new Dictionary<BlockPos, float>();
+        foreach (var (pos, crop) in Growing) if (crop is BlockCrop && !Ripe(crop) && pos.DistanceTo(centre) < 60 && Ba.GetBlockEntity(pos.DownCopy()) is BlockEntityFarmland f) for (int x = -3; x <= 3; x++) for (int z = -3; z <= 3; z++)
+        {
+            float moist = f.MoistureLevel, wet = Math.Max(moist, 1 - Math.Max(Math.Abs(x), Math.Abs(z)) / 4f), gain = x == 0 && z == 0 ? -Feeds(crop) : Feeds(crop) * Share(crop, 4) * (Rate(wet, 50) - Rate(moist, 50)); var q = f.Pos.AddCopy(x, 0, z); good[q] = good.GetValueOrDefault(q) + gain;
+        }
+        (BlockPos, float)? best = null; foreach (var (q, gain) in good.Where(g => g.Value > 100).OrderByDescending(g => g.Value).Take(40)) if (Holds(q)) { best = (q, gain); break; }
+        ponds[centre.Copy()] = (now + 15000, best); return best;
+    }
+    /// <summary>Ground that would keep water in it: closed below and on every side, open above.</summary>
+    bool Holds(BlockPos q)
+    {
+        var b = Ba.GetBlock(q); if (b.BlockMaterial != EnumBlockMaterial.Soil || Ba.GetBlock(q, BlockLayersAccess.Fluid).Id != 0 || api.World.Claims.Get(q)?.Length > 0 || !ours.Contains(q.UpCopy()) && HearthfolkSystem.Of(api.World)?.Places.Taken(q) == true || Ba.GetBlock(q.UpCopy()) is { BlockMaterial: not (EnumBlockMaterial.Plant or EnumBlockMaterial.Air) }) return false;
+        return Ba.GetBlock(q.DownCopy()).SideSolid[BlockFacing.UP.Index] && BlockFacing.HORIZONTALS.All(f => q.AddCopy(f) is var n && (Ba.GetBlock(n, BlockLayersAccess.Fluid).LiquidCode == "water" || Ba.GetBlock(n).GetLiquidBarrierHeightOnSide(f.Opposite, n) >= .9f));
+    }
+    public bool Flood(BlockPos q)
+    {
+        if (!Holds(q) || api.World.GetBlock(new AssetLocation("game:water-still-7")) is not { } water) return false; var up = q.UpCopy(); if (Ba.GetBlock(up).Id != 0) Ba.BreakBlock(up, null); ours.Remove(up); Ba.BreakBlock(q, null); Ba.SetBlock(water.Id, q, BlockLayersAccess.Fluid); Ba.TriggerNeighbourBlockUpdate(q); ponds.Clear(); return true;
+    }
     /// <summary>Whether this block of ground could take a plant: soil, sky above, nothing growing there that somebody would miss.</summary>
     bool Fit(BlockPos soil, out bool tilled, out float[] left)
     {

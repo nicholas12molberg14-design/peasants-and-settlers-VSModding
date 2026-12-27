@@ -37,7 +37,7 @@ public partial class AiTaskLive : AiTaskBase
     /// <summary>What a thing is worth keeping when the arms are full.</summary>
     float Keep(ItemStack s)
     {
-        var c = s.Collectible; if (c.Tool is { } k) return Pack.Count(x => x.Itemstack.Collectible.Tool == k) > 1 ? 5 : 1e6f; if (Wanted(c)) return 300; if (Goods.Of(c) is >= Goods.Log and var g && (want[g] > 0 || g >= Goods.Clay)) return Math.Min(40, s.StackSize) * (g >= Goods.Clay ? 40 : g == Goods.Stone ? 30 : 45); if (s.Block == Metal.Pan) return 400; if (s.Block is BlockWateringCan) return 1e5f; if (c is ItemTreeSeed) return 14; if (c.NutritionProps == null && Fields.Of(c) is { } p) return Math.Min(12, s.StackSize) * p.Food * .5f;
+        var c = s.Collectible; if (c.Tool is { } k) return Pack.Count(x => x.Itemstack.Collectible.Tool == k) > 1 ? 5 : 1e6f; if (Wanted(c)) return 300; if (Goods.Of(c) is >= Goods.Log and var g && (want[g] > 0 || g >= Goods.Clay)) return Math.Min(40, s.StackSize) * (g >= Goods.Clay ? 40 : g == Goods.Stone ? 30 : 45); if (s.Block == Metal.Pan) return 400; if (s.Block is BlockWateringCan or BlockBucket) return 1e5f; if (c is ItemTreeSeed) return 14; if (c.NutritionProps == null && Fields.Of(c) is { } p) return Math.Min(12, s.StackSize) * p.Food * .5f;
         return FoodIn(s) * Trust(c.Code.ToString()) + RawIn(s) * .7f + Math.Min(2000, FuelIn(s)) * .15f + (c.Code.Path == "stick" ? Math.Min(24, s.StackSize) * 12 : 0) + (Craft.Straw(c.Code.Path) ? Math.Min(24, s.StackSize) * 10 : 0);
     }
     bool Wanted(CollectibleObject stone) => Tools.All.Any(m => m.Stone == stone && !Pack.Any(s => s.Itemstack.Collectible.Tool == m.Kind));
@@ -199,7 +199,7 @@ public partial class AiTaskLive : AiTaskBase
             if (v <= bw || Out() || Around.Now(p, held, out _).Work <= 0) continue;
             bw = v; near = p; gives = Around.Now(p, held, out _);
         }
-        if (place != null) Tend(ref best, here, place, foodWorth, seen);
+        if (place != null) { Tend(ref best, here, place, foodWorth, seen); Irrigate(ref best, here, place, foodWorth, seen); }
         // what is under their feet comes before what is over the hill
         if (place != null) Forage(ref best, place, here, foodWorth, Good(gives) > 0 ? bw : 0, dark);
         // ---- animals: the meat on one against the walk, the throws it takes to bring it down and the time to find the spear again
@@ -214,7 +214,7 @@ public partial class AiTaskLive : AiTaskBase
             }
             // what lives off their beds is seen off, and whoever has a spear to throw does not spare it
             float pays = Pays(e), robs = pays > 0 ? Beasts.Robs(e, Fields) : 0;
-            if (robs > 0) Offer(ref best, new("driving off an animal", Heart * robs * Math.Max(Future, .5f * foodWorth) * pays * seen / (way + 2) * 6, at, 4, .5f, "", () => missed[e.EntityId] = world.ElapsedMilliseconds + 30000));
+            if (robs > 0) Offer(ref best, new("driving off an animal", Heart * robs * Math.Max(Future, .5f * foodWorth) * pays * seen / (way + 2) * 6, at, 4, .5f, "", () => missed[e.EntityId] = world.ElapsedMilliseconds + 30000) { Prey = e });
             flesh *= pays * Math.Max(robs > 0 ? 1 : Game.Spare(e), Math.Clamp((.2f - full) / .2f, 0, 1)) /* only the starving take the last of a herd */; if (flesh <= 0) continue; float tough = e.GetBehavior<EntityBehaviorHealth>()?.Health ?? 1, far = GameMath.Clamp(meat.Shy + 1, 4, 12), hand = body.Practice("throwing");
             float Hunt(Item spear) => flesh * .7f / (way + (float)(Math.Ceiling(tough / Math.Max(.1f, Game.Hits(spear))) * 12 / Game.Chance(e, far, hand)) + meat.Cutting) * 6;
             if (held.Find(t => Game.Flies(t) != null) is { } mine) Offer(ref best, new("hunting", Hunt(mine), at, far, .6f, "throw", () => Throw(e)) { Prey = e }); else for (int k = 0; k < would.Length; k++) if (Game.Flies(lacking[k].Tool) != null) would[k] = Math.Max(would[k], Hunt(lacking[k].Tool));
