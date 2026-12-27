@@ -68,7 +68,7 @@ public partial class AiTaskLive
         }
         return best;
     }
-    bool Spare(Place p, BlockPos q) { var ba = world.BlockAccessor; return ba.GetBlock(q).Code.Path.StartsWith("soil") && Footing.Stand(q.UpCopy()) && !Fields.Ours(q.UpCopy()) && !p.Works.Any(w => w.Over(q.X, q.Z, 1)) && BlockFacing.HORIZONTALS.All(f => ba.GetBlock(q.AddCopy(f)).SideSolid[BlockFacing.UP.Index] || ba.GetBlock(q.AddCopy(f).Down()).SideSolid[BlockFacing.UP.Index]); }
+    bool Spare(Place p, BlockPos q) { var ba = world.BlockAccessor; return ba.GetBlock(q).Code.Path.StartsWith("soil") && Footing.Stand(q.UpCopy()) && !Fields.Ours(q.UpCopy()) && !BlockFacing.HORIZONTALS.Any(f => ba.GetBlock(q.AddCopy(f), BlockLayersAccess.Fluid).Id != 0) /* that would only let the water in */ && !p.Works.Any(w => w.Over(q.X, q.Z, 1)) && BlockFacing.HORIZONTALS.All(f => ba.GetBlock(q.AddCopy(f)).SideSolid[BlockFacing.UP.Index] || ba.GetBlock(q.AddCopy(f).Down()).SideSolid[BlockFacing.UP.Index]); }
 
     /// <summary>Crops stand still in dry ground. Whoever has a can gives the driest of them what they need for the next two days, and walks to the nearest water when it is empty.</summary>
     void Tend(ref Act? best, Vec3d here, Place place, float foodWorth, float seen)

@@ -47,7 +47,7 @@ public class Footing(ICoreAPI api)
         // near a village the question is whether they can get home, for a cave may be as big as you like
         var home = Home?.Invoke(from); int most = 5000, sky = 0; if (home?.Contains(from) == true) { known[from.Copy()] = (now + 20000, null); return null; }
         HashSet<BlockPos>? cells = [from.Copy()]; var open = new Queue<BlockPos>(); open.Enqueue(from.Copy());
-        while (open.Count > 0 && cells != null) foreach (var n in Steps(open.Dequeue())) if (cells.Add(n)) { if (cells.Count >= most || home == null && Ba.GetTerrainMapheightAt(n) <= n.Y + 1 && ++sky >= Roomy /* a cave may be as big as it likes: what counts as room is ground under the sky */ || home != null && home.Contains(n) || Ba.GetChunkAtBlockPos(n) == null) { cells = null; break; } open.Enqueue(n); }
+        while (open.Count > 0 && cells != null) foreach (var n in Steps(open.Dequeue())) if (cells.Count < most && cells.Add(n)) { if (Ba.GetTerrainMapheightAt(n) <= n.Y + 1) sky++; /* a cave may be as big as it likes: what counts as room is ground under the sky */ if (sky >= Roomy && (home == null || cells.Count >= most) || home?.Contains(n) == true || Ba.GetChunkAtBlockPos(n) == null) { cells = null; break; } open.Enqueue(n); }
         known[from.Copy()] = (now + 20000, cells); if (cells != null) pools.Add((now + 20000, cells)); return cells;
     }
     // tops of cliffs and the like: far too big to look shut in, but with no way down that anybody has found
@@ -84,6 +84,16 @@ public class Footing(ICoreAPI api)
     {
         var under = new List<BlockPos>(); foreach (double x in new[] { 0, -.3, .3 }) foreach (double z in new[] { 0, -.3, .3 }) { var p = new BlockPos((int)Math.Floor(at.X + x), (int)Math.Floor(at.Y + .05), (int)Math.Floor(at.Z + z), dim); if (!under.Contains(p) && Open(p)) under.Add(p); }
         if (under.Any(p => Stand(p))) return null; return under.SelectMany(p => BlockFacing.HORIZONTALS.Select(f => Spot(p.AddCopy(f)))).Where(q => q != null).OrderBy(q => q!.ToVec3d().Add(.5, 0, .5).SquareDistanceTo(at)).FirstOrDefault();
+    }
+
+    /// <summary>Out of the water by the hands, where the bank is too high to step up: the nearest dry spot no more than two blocks above them.</summary>
+    public BlockPos? Ashore(Vec3d at, int dim)
+    {
+        var me = new BlockPos((int)Math.Floor(at.X), (int)Math.Floor(at.Y + .05), (int)Math.Floor(at.Z), dim); BlockPos? best = null; double bd = 1e9; for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++) for (int y = 0; y <= 3; y++)
+        {
+            var q = me.AddCopy(x, y, z); if (!Room(q) || Ba.GetBlock(q.DownCopy(), BlockLayersAccess.Fluid).IsLiquid()) continue; double d = x * x + z * z + .5 * y * y; if (d >= bd) continue; bool wall = false; for (int k = 0; k <= y && !wall; k++) wall = !Open(me.UpCopy(k + 1)); /* nothing overhead */ if (wall) continue; bd = d; best = q;
+        }
+        return best;
     }
 
     /// <summary>The nearest spot within a couple of blocks that has room to stand and somewhere to go from there.</summary>
@@ -129,7 +139,7 @@ public class Footing(ICoreAPI api)
     {
         long now = api.World.ElapsedMilliseconds; plans.RemoveAll(p => p.until <= now); if (plan?.cells.Contains(at) != true && plans.Any(p => p.cells.Contains(at))) plan = plans.First(p => p.cells.Contains(at)); // more than one hole can have somebody in it
         if (plan is { } old && old.until > api.World.ElapsedMilliseconds && old.cells.Contains(at)) return (old.cells, old.work, old.columns);
-        none.RemoveAll(n => n.until <= api.World.ElapsedMilliseconds); if (none.Any(n => n.at.Contains(at))) return null; var dead = new HashSet<BlockPos>(); bool isle = maroon.Any(m => m.cells == cells); bool Room_(BlockPos c) { if (dead.Contains(c)) return false; if (isle) { /* anywhere with room, from where nobody ends up back here */ var there = Flood(c, 3000, cells); if (there.Count >= 3000 && !there.Overlaps(cells)) return true; dead.UnionWith(there); return false; } if (Pocket(c) is not { } q) return true; dead.UnionWith(q); return false; }
+        none.RemoveAll(n => n.until <= api.World.ElapsedMilliseconds); if (none.Any(n => n.at.Contains(at))) return null; var dead = new HashSet<BlockPos>(); bool isle = maroon.Any(m => m.cells == cells); bool Room_(BlockPos c) { if (dead.Contains(c)) return false; if (isle) { /* anywhere with room, from where nobody ends up back here */ var there = Flood(c, 3000, cells); if (there.Count >= 3000 && there.Count(n => Ba.GetTerrainMapheightAt(n) <= n.Y + 1) >= Roomy && !there.Overlaps(cells)) return true; dead.UnionWith(there); return false; } if (Pocket(c) is not { } q) return true; dead.UnionWith(q); return false; }
         var kind = new Dictionary<BlockPos, int>(); int Kind(BlockPos p) { if (!kind.TryGetValue(p, out int k)) kind[p.Copy()] = k = Open(p) ? 0 : soft(p) ? 1 : Rock(p) ? 3 : 2; return k; }
         var best = cells.ToDictionary(c => c, _ => 0f); var from = new Dictionary<BlockPos, (BlockPos c, List<Piece> work)>(); var open = new PriorityQueue<BlockPos, float>(); foreach (var c in cells) open.Enqueue(c, 0); BlockPos? goal = null; var done = new HashSet<BlockPos>();
         while (goal == null && open.Count > 0 && done.Count < 30000)
