@@ -14,15 +14,17 @@ namespace Hearthfolk;
 public class AiTaskWary(EntityAgent entity, JsonObject task, JsonObject ai) : AiTaskFleeEntity(entity, task, ai)
 {
     /// <summary>The start they want on it, in blocks: most beasts are quicker than they are.</summary>
-    const float Start = 5, Farthest = 26;
+    const float Start = 6, Edge = 1.5f, Farthest = 26;
     static readonly AccessTools.FieldRef<AiTaskFleeEntity, float> Run = AccessTools.FieldRefAccess<AiTaskFleeEntity, float>("nowFleeingDistance");
 
     /// <summary>How near they let it come. Nobody runs from what they can't see, and at night that is most things until they are close.</summary>
     float Room(Entity e)
     {
         float comes = Beasts.Comes(e); if (comes <= 0) return 0; float eye = Woodcraft.Sees(entity.GetBehavior<EntityBehaviorBody>()), light = Math.Min(1, world.BlockAccessor.GetLightLevel(e.Pos.AsBlockPos, EnumLightLevelType.MaxTimeOfDayLight) / 18f);
-        return Math.Min(comes + Start * eye, (8 + 18 * light) * eye) * Share(e.EntityId);
+        return Math.Min(comes + Edge + (Start - Edge) * eye * Closing(e) * Share(e.EntityId), (8 + 18 * light) * eye);
     }
+    /// <summary>How fast it is coming this way, as a part of a walk. One that only roots about at a distance is kept an eye on, and the work goes on.</summary>
+    float Closing(Entity e) { if (AiTaskLive.Hunts(e)) return 1; var m = e.Pos.Motion; double x = entity.Pos.X - e.Pos.X, z = entity.Pos.Z - e.Pos.Z, d = Math.Max(.1, Math.Sqrt(x * x + z * z)); return Math.Clamp((float)((m.X * x + m.Z * z) / d) / .012f, 0, 1); }
     public override bool CanSense(Entity e, double range) => entity.Pos.DistanceTo(e.Pos) is var far && far <= Farthest && far <= Room(e) && !(Shy(e) && Safe()) && base.CanSense(e, range);
     /// <summary>What lives keeps away from a fire. What walks in the dark doesn't care.</summary>
     bool Shy(Entity e) => HearthfolkSystem.Of(world)?.Game.Of(e) != null;
@@ -33,6 +35,6 @@ public class AiTaskWary(EntityAgent entity, JsonObject task, JsonObject ai) : Ai
     readonly Dictionary<long, (float share, double when)> used = []; double Now => world.Calendar.TotalHours;
     /// <summary>How near this one may come by now. What they got used to is forgotten again within a day.</summary>
     float Share(long id) => used.TryGetValue(id, out var u) ? Math.Min(1, u.share + (float)(Now - u.when) / 24) : 1;
-    public override void FinishExecute(bool cancelled) { if (targetEntity is { Alive: true } it) used[it.EntityId] = (Math.Max(.8f /* never so used to it as to let it come within its own reach */, Share(it.EntityId) * .85f), Now); string what = "wary of " + (targetEntity?.Code.Path ?? "nothing"); AiTaskLive.Ends[what] = AiTaskLive.Ends.GetValueOrDefault(what) + 1; base.FinishExecute(cancelled); }
+    public override void FinishExecute(bool cancelled) { if (targetEntity is { Alive: true } it) used[it.EntityId] = (Math.Max(.3f, Share(it.EntityId) * .85f), Now); string what = "wary of " + (targetEntity?.Code.Path ?? "nothing"); AiTaskLive.Ends[what] = AiTaskLive.Ends.GetValueOrDefault(what) + 1; base.FinishExecute(cancelled); }
     public override void OnEntityHurt(DamageSource source, float damage) { if (source.GetCauseEntity() is { } by) foreach (long id in used.Keys.ToList()) if (id == by.EntityId || world.GetEntityById(id)?.FirstCodePart() == by.FirstCodePart()) used.Remove(id); base.OnEntityHurt(source, damage); }
 }
