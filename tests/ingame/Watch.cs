@@ -40,8 +40,14 @@ public class Watch : ModSystem
     void Way(BlockPos me)
     {
         var f = api.ModLoader.GetModSystem<HearthfolkSystem>().Footing; var p = P.At(me); if (p == null) { Say("no place near"); return; } Say($"{p.Works.Count} works, home ground {P.Home(me)?.Count}, has it {P.Home(me)?.Contains(me)}");
-        var from = new Dictionary<BlockPos, BlockPos> { [me.Copy()] = me }; var open = new Queue<BlockPos>(); open.Enqueue(me.Copy()); while (open.Count > 0 && from.Count < 60000) { var c = open.Dequeue(); if (c.DistanceTo(p.Centre) < 4) { var way = new List<string>(); for (; !c.Equals(me); c = from[c]) way.Add($"{c.X - at.X:0},{c.Y - at.Y:0},{c.Z - at.Z:0}"); way.Reverse(); Say($"{way.Count} steps: {string.Join(" ", way)}"); return; } foreach (var n in f.Steps(c)) if (from.TryAdd(n, c)) open.Enqueue(n); }
+        var from = new Dictionary<BlockPos, BlockPos> { [me.Copy()] = me }; var open = new Queue<BlockPos>(); open.Enqueue(me.Copy()); while (open.Count > 0 && from.Count < 60000) { var c = open.Dequeue(); if (c.DistanceTo(p.Centre) < 4) { var way = new List<string>(); for (; !c.Equals(me); c = from[c]) way.Add($"{c.X - at.X:0},{c.Y - at.Y:0},{c.Z - at.Z:0}"); way.Reverse(); Say($"{way.Count} steps: {string.Join(" ", way)}"); Legs(way, me); return; } foreach (var n in f.Steps(c)) if (from.TryAdd(n, c)) open.Enqueue(n); }
         Say($"no way among {from.Count} spots");
+    }
+    /// <summary>And what the game's own way finding makes of it, a step at a time.</summary>
+    void Legs(List<string> way, BlockPos me)
+    {
+        var star = new Vintagestory.Essentials.AStar(api) { creatureType = EnumAICreatureType.Humanoid }; var box = new Cuboidf(-.3f, 0, -.3f, .3f, 1.75f, .3f); var from = me.Copy(); BlockPos Of(string s) { var a = s.Split(',').Select(int.Parse).ToArray(); return at.AsBlockPos.AddCopy(a[0], a[1], a[2]); }
+        foreach (var s in way) { var to = Of(s); var r = star.FindPath(from, to, 4, 1.1f, box, 30, 0, EnumAICreatureType.Humanoid); if (r == null || r.Count > 3) { var ba = api.World.BlockAccessor; Say($"  not from {from.X - at.X:0},{from.Y - at.Y:0},{from.Z - at.Z:0} to {s} ({r?.Count}): " + string.Join(" ", new[] { from, to }.SelectMany(q => Enumerable.Range(-1, 5).Select(y => ba.GetBlock(q.UpCopy(y)).Code.Path)))); } from = to; }
     }
     /// <summary>FOLK_CLIMB=x,y,z works out alone, with nobody there, how much earth has to be moved to get out of a hole.</summary>
     void Climb(BlockPos me)

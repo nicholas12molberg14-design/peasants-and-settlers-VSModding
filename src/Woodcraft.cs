@@ -42,13 +42,16 @@ public static class Woodcraft
     public static float Reach(AiTaskFleeEntity t) => Range(t); public static void Reach(AiTaskFleeEntity t, float to) => Range(t) = to;
 }
 
-/// <summary>To step up a block somebody has to rise by a block first, and that takes room over the head where they are now. The game's way finding looks only at where they will be, and sends people up out of low caves through the roof.</summary>
+/// <summary>To step up a block somebody has to rise by a block first, and that takes room over the head where they are now. The game's way finding looks only at where they will be, and sends people up out of low caves through the roof. It also loses count on tilled ground, so that a terraced field is a wall to it.</summary>
 static class Headroom
 {
     static readonly AccessTools.FieldRef<Vintagestory.Essentials.AStar, CollisionTester> Test = AccessTools.FieldRefAccess<Vintagestory.Essentials.AStar, CollisionTester>("collTester"); static readonly AccessTools.FieldRef<Vintagestory.Essentials.AStar, IBlockAccessor> Blocks = AccessTools.FieldRefAccess<Vintagestory.Essentials.AStar, IBlockAccessor>("blockAccess");
     public static void Before(Vintagestory.Essentials.PathNode node, out int __state) => __state = node.Y;
     public static void After(Vintagestory.Essentials.AStar __instance, Vintagestory.Essentials.PathNode node, Cuboidf entityCollBox, Cardinal fromDir, ref bool __result, int __state)
     {
-        if (!__result || node.Y <= __state || entityCollBox.Height < 1.4f) return; if (Test(__instance).IsColliding(Blocks(__instance), entityCollBox, new Vec3d(node.X - fromDir.Normali.X + .5, node.Y + .01, node.Z - fromDir.Normali.Z + .5) { }, false)) __result = false;
+        if (!__result || entityCollBox.Height < 1.4f) return;
+        // a tilled field is a little less than a block high. Somebody on top of one is a block up, and can go up another from there
+        if (node.Y == __state) { var at = new BlockPos(node.X, node.Y, node.Z, node.dimension); if (Blocks(__instance).GetBlock(at).GetCollisionBoxes(Blocks(__instance), at) is not { Length: > 0 } b) return; float top = 0; foreach (var c in b) top = Math.Max(top, c.Y2); if (top is < .8f or > 1.01f) return; node.Y++; }
+        if (node.Y < __state) return; if (Test(__instance).IsColliding(Blocks(__instance), entityCollBox, new Vec3d(node.X - fromDir.Normali.X + .5, node.Y + .01, node.Z - fromDir.Normali.Z + .5) { }, false)) __result = false;
     }
 }
