@@ -92,7 +92,7 @@ public class Places(ICoreServerAPI api, HearthfolkSystem sys)
         float Of(System.Func<EntityBehaviorBody, float> f) => voices.Count == 0 ? 0 : voices.Average(f);
         float turn = Turning(p), cold = Of(b => (p.Own.ContainsKey(b.Person) ? .2f : 1) * GameMath.Clamp((21 - b.Night + turn) / 9, .25f, 1.6f)); if (beds < n) ideas.Add(("a hut", cold * Math.Min(1, (n - beds) / 4f + .4f), 30, () => Home(p, beds == 0 ? 2 : cold)));
         // a store has to stand by the time there is something to put in it, and not long before
-        float soon = stores.Count == 0 && p.Days < p.Ease ? sys.Fields.Soonest(p.Centre, Span) ?? 0 : 0;
+        float soon = stores.Count == 0 && p.Days < p.Ease ? sys.Fields.Soonest(p.Centre, Span) ?? 9 : 0;
         if (most > 0 && room < grown + carried) { bool silo = grain > .55f * grown && stores.Count > 0; ideas.Add((silo ? "a silo" : "a granary", Of(b => .35f + 1.4f * b.Lean) * Math.Min(1.5f, most / (n * 1.6f * EntityBehaviorBody.Daily)) / (1 + soon / 4), 22, () => silo ? House(p, "silo", 3, 3, 3, 3) : House(p, "granary", 5, 4, 2, GameMath.Clamp(n / 2, 3, 6)))); }
         float walls = Of(b => b.Fear * 1.3f + Math.Min(.6f, threat * .06f)); if (!wall && pit && p.Pit != null) ideas.Add(("a wall", walls + .1f, 60, () => Round(p)));
         if (p.Smithy == null && sys.Metal.Known && p.Lodes.ContainsValue(Goods.Clay) && (p.Grit.Count > 0 || p.Lodes.ContainsValue(Goods.Ore))) ideas.Add(("a smithy", .7f * walls + (beds >= n ? .4f : .1f), 16, () => Works_(p)));
