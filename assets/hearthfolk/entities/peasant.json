@@ -556,6 +556,24 @@
       "maxcooldown": 5000
      },
      {
+      "code": "hearthfolk.wary",
+      "entityCodes": [
+       "pig-*"
+      ],
+      "priority": 1.6,
+      "movespeed": 0.04,
+      "seekingRange": 7,
+      "fleeingDistance": 14,
+      "animation": "run",
+      "animationSpeed": 1.6,
+      "skipEntityCodes": [
+       "*-baby-*"
+      ],
+      "boldByFire": false,
+      "mincooldown": 3000,
+      "maxcooldown": 5000
+     },
+     {
       "code": "hearthfolk.live",
       "priority": 1.2
      },

@@ -218,12 +218,14 @@ public partial class AiTaskLive : AiTaskBase
         }
         if (near != null) Offer(ref best, new(gives.Tree ? "felling a tree" : gives.FoodCode != null && gives.Satiety * foodWorth > gives.BurnSeconds * 3.5f * freshWorth ? "gathering food" : gives.Lode == Goods.Clay ? "digging clay" : gives.Lode == Goods.Ore ? "picking up ore" : gives.Straw > 0 ? "pulling grass" : "gathering wood", bw, near.ToVec3d().Add(.5, 0, .5), 2.4f, gives.Work, gives.Tree ? "work" : "gather", () => Pick(near), near));
         if (place != null && place.Threat(cal.TotalDays) + body.Fear * 2 is > .2f and var scared) for (int k = 0; k < would.Length; k++) if (Game.Flies(lacking[k].Tool) != null) would[k] = Math.Max(would[k], bw + 1 + 1.5f * Math.Min(4, scared));
+        if (place != null) for (int k = 0; k < would.Length; k++) if (lacking[k].Kind == EnumTool.Axe) would[k] = Math.Max(would[k], felling);
         // ---- a tool is worth what it would add to the next stretch of work, against the time it takes to find a stone and strike it
         for (int k = 0; k < would.Length; k++)
         {
             float gain = would[k] - bw; if (gain <= 0) continue; var kind = lacking[k].Kind; string name = kind.ToString().ToLowerInvariant();
             if (Pack.Select(s => Strikes(kind, s.Itemstack.Collectible)).FirstOrDefault(m => m != null) is { } make) { if (sticks > 0) Offer(ref best, new($"making {("aeiou".Contains(name[0]) ? "an" : "a")} {name}", gain * 15 * 6 / Striking, here, 99, Striking, "work", () => Strike(make))); }
             else if (stones[k].at is { } st) Offer(ref best, new("finding a stone", gain * 15 * 6 / (Striking + stones[k].time), st.ToVec3d().Add(.5, 0, .5), 2.2f, 1.2f, "gather", () => Pick(st), st));
+            else if (place != null && dark < .4f && Flint(place, here) is { } flint) Offer(ref best, new("going for a stone", gain * 15 * 6 / (Striking + 2 * Walk(flint.ToVec3d())), flint.ToVec3d().Add(.5, 0, .5), 6, .5f, "look", null, flint) { Search = 14000 });
         }
 
         // ---- a tool that got away from somebody
@@ -409,19 +411,21 @@ public partial class AiTaskLive : AiTaskBase
     void Arrive() { there = true; clock = 0; pathTraverser.Stop(); Play(act!.Anim); body.Asleep = act.Name == "sleeping"; if (act.Anim is "sit" or "sleep" && Around.Fires(entity.Pos.XYZ, 6, entity.Pos.Dimension).FirstOrDefault(f => f.IsBurning) is { } warm) { body.Hearth = warm.Pos.Copy(); body.Bed = entity.Pos.AsBlockPos; body.Resting = true; } else if (act.Name == "sleeping" && act.Reach < 50) { body.Bed = entity.Pos.AsBlockPos; body.Resting = true; } if (act.Reach < 50) entity.ServerControls.StopAllMovement(); if (act.Take != null || act.Prey != null || act.Anim == "sit") { var f = act.Anim == "sit" && Around.Fires(entity.Pos.XYZ, 6, entity.Pos.Dimension).FirstOrDefault() is { } b ? b.Pos.ToVec3d().Add(.5, 0, .5) : act.At; entity.Pos.Yaw = (float)Math.Atan2(f.X - entity.Pos.X, f.Z - entity.Pos.Z); } }
     void Play(string anim) { if (playing == anim) return; if (playing != null) entity.AnimManager.StopAnimation(playing); playing = anim; if (anim.Length > 0) entity.AnimManager.StartAnimation(anim); }
     /// <summary>The fire burns whatever is over its edge, an elbow as much as a foot: away from it, whatever they were about.</summary>
-    void Scorched()
+    float singed; void Scorched(float dt)
     {
+        bool hot = false;
         double half = entity.CollisionBox.XSize / 2 + .03; var ba = world.BlockAccessor; var o = entity.Pos.AsBlockPos; for (int i = 0; i < 9; i++)
         {
-            var p = o.AddCopy(i % 3 - 1, 0, i / 3 - 1); double x = entity.Pos.X - p.X - .5, z = entity.Pos.Z - p.Z - .5; if (Math.Abs(x) > .5 + half || Math.Abs(z) > .5 + half || !Headroom.Burns(ba.GetBlock(p))) continue;
+            var p = o.AddCopy(i % 3 - 1, 0, i / 3 - 1); double x = entity.Pos.X - p.X - .5, z = entity.Pos.Z - p.Z - .5; if (Math.Abs(x) > .5 + half || Math.Abs(z) > .5 + half || !Headroom.Burns(ba.GetBlock(p))) continue; if (!hot) { hot = true; singed += dt; }
             // on across if where they are going lies beyond it, and otherwise back the way they came. Halfway is the one place not to be
-            double tx = act!.At.X - p.X - .5, tz = act.At.Z - p.Z - .5, far = Math.Sqrt(tx * tx + tz * tz); bool over = !there && act.Reach < 50 && far > 1.3; var on = over ? new Vec3d(tx / far, 0, tz / far) : new Vec3d();
+            double tx = act!.At.X - p.X - .5, tz = act.At.Z - p.Z - .5, far = Math.Sqrt(tx * tx + tz * tz); bool over = !there && act.Reach < 50 && far > 1.3 && singed < 1.2f && Standable(ba, p.AddCopy(BlockFacing.FromNormal(Math.Abs(tx) > Math.Abs(tz) ? new Vec3i(Math.Sign(tx), 0, 0) : new Vec3i(0, 0, Math.Sign(tz))))); var on = over ? new Vec3d(tx / far, 0, tz / far) : new Vec3d();
             var way = BlockFacing.HORIZONTALS.Where(f => Standable(ba, p.AddCopy(f))).OrderByDescending(f => f.Normalf.X * (x + on.X) + f.Normalf.Z * (z + on.Z)).FirstOrDefault(); if (way != null) { double push = over || Math.Abs(x) < .5 && Math.Abs(z) < .5 ? .11 : .05; entity.Pos.Motion.Add(way.Normalf.X * push, 0, way.Normalf.Z * push); }
         }
+        if (!hot) singed = Math.Max(0, singed - dt * .3f);
     }
     public override bool ContinueExecute(float dt)
     {
-        clock += dt; if (act == null) return false; Scorched(); if (!entity.IsOnFire) alight = 0; else if ((alight += dt) > 1.2f) { alight = 0; entity.IsOnFire = false; } /* slapped out */ FirstStep(); if ((wary += dt) > .6f) { wary = 0; if (act.Name is not ("fighting" or Refuge_) && !body.Asleep && Refuge() is { } safe && safe.DistanceTo(entity.Pos.XYZ) > 5) { End("broken off"); return false; } if (act.Name != "fighting" && body.Doing != "sleeping" && world.GetEntitiesAround(entity.Pos.XYZ, 16, 8, Bites).Length > 0 && Bold() && world.GetEntitiesAround(entity.Pos.XYZ, 16, 8, Bites).Any(e => e.Code.Path.StartsWith("drifter") || Hunts(e))) { End("broken off to fight"); return false; } }
+        clock += dt; if (act == null) return false; Scorched(dt); if (singed > 2 && !there) { singed = 0; failed = true; why = "a fire in the way"; } /* it has not worked, and trying longer only burns more */ if (!entity.IsOnFire) alight = 0; else if ((alight += dt) > 1.2f) { alight = 0; entity.IsOnFire = false; } /* slapped out */ FirstStep(); if ((wary += dt) > .6f) { wary = 0; if (act.Name is not ("fighting" or Refuge_) && !body.Asleep && Refuge() is { } safe && safe.DistanceTo(entity.Pos.XYZ) > 5) { End("broken off"); return false; } if (act.Name != "fighting" && body.Doing != "sleeping" && world.GetEntitiesAround(entity.Pos.XYZ, 16, 8, Bites).Length > 0 && Bold() && world.GetEntitiesAround(entity.Pos.XYZ, 16, 8, Bites).Any(e => e.Code.Path.StartsWith("drifter") || Hunts(e))) { End("broken off to fight"); return false; } }
         if (!there && act.Prey is { } prey)
         {
             var now = prey.Pos.XYZ; if (!prey.Alive || prey.FeetInLiquid || now.DistanceTo(entity.Pos.XYZ) > 40) { End(prey.Alive ? "got away" : "somebody was quicker"); return false; }
