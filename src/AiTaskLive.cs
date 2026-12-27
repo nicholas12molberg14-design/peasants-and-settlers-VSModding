@@ -62,7 +62,7 @@ public partial class AiTaskLive : AiTaskBase
 
     /// <summary>What could hurt them, judged by whether it bites and not by its name.</summary>
     static bool Bites(Entity e) => e.Alive && !e.HasBehavior<EntityBehaviorBody>() && e is not EntityPlayer && e.GetBehavior<EntityBehaviorTaskAI>()?.TaskManager.AllTasks.Any(t => t is AiTaskMeleeAttack or AiTaskMeleeAttackR) == true;
-    Entity[] dangers = []; int baffled;
+    Entity[] dangers = []; int baffled; bool shut; // shut in, and at work on the way out: that isn't forgotten over a meal
     bool Beyond(BlockPos at) => Place is { } p && Places.Beyond(p, at, entity.Pos.AsBlockPos);
     void Offer(ref Act? best, Act a) { if (a.Reach < 50 && a.Name != "fighting") foreach (var d in dangers) { double q = d.Pos.DistanceTo(a.At); if (q < 18) a.Worth *= (float)(.05 + .95 * q * q / 324); } if (a.Reach < 50 && a.Name is not ("fighting" or Refuge_)) a.Worth /= 1 + Scars(a.At); if (a.Worth <= .01f || (a.Reach < 50 && Hopeless(a.At.AsBlockPos)) || a.Reach < 50 && a.Prey == null && a.Name != "fighting" && (best == null || a.Worth > best.Worth) && Beyond(a.At.AsBlockPos)) return; if (best == null || a.Worth > best.Worth) best = a; }
     /// <summary>How much longer the way is than it looks, for the open water they can see lying across it.</summary>
@@ -92,7 +92,7 @@ public partial class AiTaskLive : AiTaskBase
         // under a low eave, with a bank all round: bend down and come out from under it
         if (baffled >= 3 && Footing.Duck(here, entity.Pos.Dimension) is { } clear) { entity.Pos.SetPos(clear.ToVec3d().Add(.5, .01, .5)); entity.Pos.Motion.Set(0, 0, 0); baffled = 0; here = entity.Pos.XYZ; }
         // shut in: get to work on the way out
-        if ((baffled >= 4 || Places.Home(here.AsBlockPos) != null) && Footing.ShutIn(here.AsBlockPos))
+        if (shut = (shut || baffled >= 4 || Places.Home(here.AsBlockPos) != null) && Footing.ShutIn(here.AsBlockPos))
         {
             if (Footing.Next(here.AsBlockPos, Soft, p => Around.Free(p, entity.EntityId)) is not var (work, earth, stand)) { }
             else if (work.Jump != null) Offer(ref best, new(entity.Pos.HorDistanceTo(stand.ToVec3d().Add(.5, 0, .5)) < .8 ? "jumping down" : "piling up steps", 60, (entity.Pos.HorDistanceTo(stand.ToVec3d().Add(.5, 0, .5)) < .8 ? work.At : stand).ToVec3d().Add(.5, 0, .5), .6f, .5f, "", () => Footing.Forget()));
