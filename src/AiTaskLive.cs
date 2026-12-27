@@ -430,7 +430,7 @@ public partial class AiTaskLive : AiTaskBase
     Vec3d? Leg()
     {
         const float Far = 58, Sees = 40; double dx = act!.At.X - entity.Pos.X, dz = act.At.Z - entity.Pos.Z, far = Math.Sqrt(dx * dx + dz * dz); if (act.Prey != null || far < 8 || act.Name == Refuge_) return null;
-        var fierce = dangers.Where(d => d.Alive && Beasts.Comes(d) > 0).Select(d => (d.Pos.X, d.Pos.Z, room: Beasts.Comes(d) + 5)).ToList(); if (far < Far && !Barred(act.At.X, act.At.Z)) return null;
+        var fierce = dangers.Where(d => d.Alive && Beasts.Comes(d) > 0).Select(d => (d.Pos.X, d.Pos.Z, room: (Beasts.Comes(d) + 5) * Dread(entity))).ToList(); if (far < Far && !Barred(act.At.X, act.At.Z)) return null;
         // whether the straight way there leads past something that would come at them
         bool Barred(double x, double z) { double ux = x - entity.Pos.X, uz = z - entity.Pos.Z, l = Math.Max(1, ux * ux + uz * uz); foreach (var (fx, fz, room) in fierce) { double t = Math.Clamp(((fx - entity.Pos.X) * ux + (fz - entity.Pos.Z) * uz) / l, 0, 1), ex = entity.Pos.X + ux * t - fx, ez = entity.Pos.Z + uz * t - fz; if (t > .02 && ex * ex + ez * ez < room * room) return true; } return false; }
         for (int i = turned; i < 7; i++)
@@ -482,6 +482,8 @@ public partial class AiTaskLive : AiTaskBase
     // one place nobody can get to says something about the ground right around it
     static BlockPos Ground(BlockPos p) => new(p.X >> 2, p.Y >> 2, p.Z >> 2, p.dimension + 100);
     bool Hopeless(BlockPos p) => Math.Abs(p.Y - entity.Pos.Y) >= 5 && Around.Sheer(p) || hopeless.TryGetValue(p, out long t) && t > world.ElapsedMilliseconds || hopeless.TryGetValue(Ground(p), out t) && t > world.ElapsedMilliseconds;
+    /// <summary>How much of the distance they would like from a beast they keep to. Somebody starving will creep past it sooner than lie down and die on the wrong side.</summary>
+    public static float Dread(Entity e) => e.GetBehavior<EntityBehaviorHunger>() is { } h ? GameMath.Clamp(h.Saturation / h.MaxSaturation / .25f, .4f, 1) : 1;
     Vec3d? held; int tries;
     /// <summary>Built round, or caught on the corner of a wall or a roof: after a dozen goes at walking off without a step made, they wriggle out to the nearest spot with room.</summary>
     void Wriggle()
@@ -491,5 +493,5 @@ public partial class AiTaskLive : AiTaskBase
     }
     void Give() { if (act == null) return; if (!there && act.Reach < 50) Wriggle(); if (act.Prey != null) missed[act.Prey.EntityId] = world.ElapsedMilliseconds + 90000; /* it walks about, so its spot says nothing */ if (act.Name is "digging out" or "piling up steps" or "jumping down") { hopeless[act.At.AsBlockPos] = world.ElapsedMilliseconds + 3000; return; } if (why == "no way there" && Math.Abs(act.At.Y - entity.Pos.Y) >= 5) Around.Beaten(act.At.AsBlockPos); if (why == "no way there" && act.Take != null) hopeless[Ground(act.At.AsBlockPos)] = world.ElapsedMilliseconds + 90000; hopeless[act.At.AsBlockPos] = world.ElapsedMilliseconds + (act.Take != null ? 240000 : 20000); if (hopeless.Count > 200) foreach (var k in hopeless.Where(h => h.Value < world.ElapsedMilliseconds).Select(h => h.Key).ToList()) hopeless.Remove(k); }
     // chased off: that is no place to go back to for a while
-    public override void FinishExecute(bool cancelled) { if (cancelled && act != null) { if (act.Take != null) hopeless[act.Take] = world.ElapsedMilliseconds + 240000; if (act.Reach < 50 && act.Name is not ("sleeping" or "warming up" or "going home" or "feeding the fire" or Refuge_)) hopeless[act.At.AsBlockPos] = hopeless[Ground(act.At.AsBlockPos)] = world.ElapsedMilliseconds + 240000; End("broken off"); } base.FinishExecute(cancelled); stage++; body.Asleep = body.Resting = false; pathTraverser.Stop(); Play(""); playing = null; }
+    public override void FinishExecute(bool cancelled) { if (cancelled && act != null) { if (act.Take != null) hopeless[act.Take] = world.ElapsedMilliseconds + 240000; if (act.Reach < 50 && act.Name is not ("sleeping" or "warming up" or "going home" or "feeding the fire" or Refuge_) && !dangers.Any(d => d.Pos.DistanceTo(entity.Pos.XYZ) < 30 && d.Pos.DistanceTo(act.At) > 30) /* what lies well away from it is as good a place as before */) hopeless[act.At.AsBlockPos] = hopeless[Ground(act.At.AsBlockPos)] = world.ElapsedMilliseconds + 240000; End("broken off"); } base.FinishExecute(cancelled); stage++; body.Asleep = body.Resting = false; pathTraverser.Stop(); Play(""); playing = null; }
 }

@@ -22,7 +22,7 @@ public class AiTaskWary(EntityAgent entity, JsonObject task, JsonObject ai) : Ai
     float Room(Entity e)
     {
         float comes = Beasts.Comes(e); if (comes <= 0) return 0; float eye = Woodcraft.Sees(entity.GetBehavior<EntityBehaviorBody>()), light = Math.Min(1, world.BlockAccessor.GetLightLevel(e.Pos.AsBlockPos, EnumLightLevelType.MaxTimeOfDayLight) / 18f);
-        return Math.Min(comes + Edge + (Start - Edge) * eye * Closing(e) * Share(e.EntityId), (8 + 18 * light) * eye);
+        return Math.Min((comes + Edge) * (AiTaskLive.Hunts(e) ? 1 : AiTaskLive.Dread(entity)) + (Start - Edge) * eye * Closing(e) * Share(e.EntityId), (8 + 18 * light) * eye);
     }
     /// <summary>How fast it is coming this way, as a part of a walk. One that only roots about at a distance is kept an eye on, and the work goes on.</summary>
     float Closing(Entity e) { if (AiTaskLive.Hunts(e)) return 1; var m = e.Pos.Motion; double x = entity.Pos.X - e.Pos.X, z = entity.Pos.Z - e.Pos.Z, d = Math.Max(.1, Math.Sqrt(x * x + z * z)); return Math.Clamp((float)((m.X * x + m.Z * z) / d) / .012f, 0, 1); }
@@ -38,6 +38,6 @@ public class AiTaskWary(EntityAgent entity, JsonObject task, JsonObject ai) : Ai
     float Share(long id) => used.TryGetValue(id, out var u) ? Math.Min(1, u.share + (float)(Now - u.when) / 24) : 1;
     readonly Dictionary<long, double> let = []; Vec3d? stood;
     public override void StartExecute() { stood = entity.Pos.XYZ; base.StartExecute(); }
-    public override void FinishExecute(bool cancelled) { if (targetEntity is { Alive: true } near && stood?.DistanceTo(entity.Pos.XYZ) < 1.5) let[near.EntityId] = Now + 1; /* with nowhere to run to, they get on with things and keep an eye on it */ if (targetEntity is { Alive: true } it) used[it.EntityId] = (Math.Max(.3f, Share(it.EntityId) * .85f), Now); string what = "wary of " + (targetEntity?.Code.Path ?? "nothing"); AiTaskLive.Ends[what] = AiTaskLive.Ends.GetValueOrDefault(what) + 1; base.FinishExecute(cancelled); }
+    public override void FinishExecute(bool cancelled) { if (targetEntity is { Alive: true } near && stood != null && entity.Pos.DistanceTo(near.Pos) < stood.DistanceTo(near.Pos.XYZ) + 4) let[near.EntityId] = Now + 1; /* running got them no farther from it, so they get on with things and keep an eye on it */ if (targetEntity is { Alive: true } it) used[it.EntityId] = (Math.Max(.3f, Share(it.EntityId) * .85f), Now); string what = "wary of " + (targetEntity?.Code.Path ?? "nothing"); AiTaskLive.Ends[what] = AiTaskLive.Ends.GetValueOrDefault(what) + 1; base.FinishExecute(cancelled); }
     public override void OnEntityHurt(DamageSource source, float damage) { if (source.GetCauseEntity() is { } by) foreach (long id in used.Keys.ToList()) if (id == by.EntityId || world.GetEntityById(id)?.FirstCodePart() == by.FirstCodePart()) used.Remove(id); base.OnEntityHurt(source, damage); }
 }
