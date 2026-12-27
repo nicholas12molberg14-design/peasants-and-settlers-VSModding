@@ -27,7 +27,7 @@ public class Watch : ModSystem
     void Slice(BlockPos sp, int[] o)
     {
         if (o[0] > 100000) o = [o[0] - sp.X, o[1] - sp.Y, o[2] - sp.Z]; // as the game gives it
-        var ba = api.World.BlockAccessor; var seen = new Dictionary<string, char>(); for (int y = o[1] + 8; y >= o[1] - 4; y--)
+        Say($"ground there at {api.World.BlockAccessor.GetRainMapHeightAt(sp.AddCopy(o[0], o[1], o[2])) - sp.Y}, shut in {api.ModLoader.GetModSystem<HearthfolkSystem>().Footing.ShutIn(sp.AddCopy(o[0], o[1], o[2]))}"); var ba = api.World.BlockAccessor; var seen = new Dictionary<string, char>(); for (int y = o[1] + 8; y >= o[1] - 4; y--)
         {
             Say($"level {y}"); for (int z = -8; z <= 8; z++)
             {

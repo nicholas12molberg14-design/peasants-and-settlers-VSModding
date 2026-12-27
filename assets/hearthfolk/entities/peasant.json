@@ -558,7 +558,7 @@
      {
       "code": "hearthfolk.wary",
       "entityCodes": [
-       "pig-*"
+       "pig-*-male"
       ],
       "priority": 1.6,
       "movespeed": 0.04,
@@ -569,7 +569,25 @@
       "skipEntityCodes": [
        "*-baby-*"
       ],
-      "boldByFire": false,
+      "boldByFire": true,
+      "mincooldown": 3000,
+      "maxcooldown": 5000
+     },
+     {
+      "code": "hearthfolk.wary",
+      "entityCodes": [
+       "pig-*-female"
+      ],
+      "priority": 1.6,
+      "movespeed": 0.04,
+      "seekingRange": 8,
+      "fleeingDistance": 14,
+      "animation": "run",
+      "animationSpeed": 1.6,
+      "skipEntityCodes": [
+       "*-baby-*"
+      ],
+      "boldByFire": true,
       "mincooldown": 3000,
       "maxcooldown": 5000
      },

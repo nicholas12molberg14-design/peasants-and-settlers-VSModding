@@ -43,9 +43,9 @@ public class Footing(ICoreAPI api)
         long now = api.World.ElapsedMilliseconds; if (known.TryGetValue(from, out var k) && k.until > now) return k.cells;
         if (known.Count > 400) foreach (var old in known.Where(x => x.Value.until <= now).Select(x => x.Key).ToList()) known.Remove(old);
         // near a village the question is whether they can get home, for a cave may be as big as you like
-        var home = Home?.Invoke(from); int most = home != null ? 5000 : Roomy; if (home?.Contains(from) == true) { known[from.Copy()] = (now + 20000, null); return null; }
+        var home = Home?.Invoke(from); int most = 5000, sky = 0; if (home?.Contains(from) == true) { known[from.Copy()] = (now + 20000, null); return null; }
         HashSet<BlockPos>? cells = [from.Copy()]; var open = new Queue<BlockPos>(); open.Enqueue(from.Copy());
-        while (open.Count > 0 && cells != null) foreach (var n in Steps(open.Dequeue())) if (cells.Add(n)) { if (cells.Count >= most || home != null && home.Contains(n) || Ba.GetChunkAtBlockPos(n) == null) { cells = null; break; } open.Enqueue(n); }
+        while (open.Count > 0 && cells != null) foreach (var n in Steps(open.Dequeue())) if (cells.Add(n)) { if (cells.Count >= most || home == null && Ba.GetRainMapHeightAt(n) <= n.Y + 1 && ++sky >= Roomy /* a cave may be as big as it likes: what counts as room is ground under the sky */ || home != null && home.Contains(n) || Ba.GetChunkAtBlockPos(n) == null) { cells = null; break; } open.Enqueue(n); }
         known[from.Copy()] = (now + 20000, cells); return cells;
     }
     /// <summary>All the ground round here that can be walked to and back again without a climb or a drop.</summary>
