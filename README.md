@@ -38,7 +38,7 @@ Nobody follows a schedule. Whenever someone is free they compare everything in r
 | `src/Works.cs` | What is being built and what is still to do: houses, the wall, the stone pit |
 | `src/House.cs` | The one shape that huts, granaries, silos and halls all are |
 | `src/AiTaskLive.Village.cs` | Working on what was settled, storing food, talking, standing guard, planting trees |
-| `src/Woodcraft.cs` | Being noticed later and seeing sooner, learned among trees |
+| `src/Woodcraft.cs` | Being noticed later and seeing sooner, learned among trees, and two corrections to the game's way finding: headroom on a step, and tilled hillsides |
 | `src/EntityBehaviorPack.cs` | What a person can carry |
 | `src/Game.cs` | Animals as food: what is on them, how near they let people come, and throwing |
 | `src/Carving.cs` | The crafts, and the carving they fill in |
@@ -57,6 +57,7 @@ Put the zip from `build/` in your `Mods` folder. In a world, with creative right
 
 - `/folk arrive 7` makes seven people turn up around you
 - `/folk list` says how each of them is doing
+- `/folk come 2` has two more set out for the place you stand in, from out of sight
 - `/folk place` says how the place you stand in is doing
 - `/folk raise hut` puts a finished building up near you to look at. It also knows `granary`, `silo`, `hall`, `pit` and, once there is a pit, `wall`
 
