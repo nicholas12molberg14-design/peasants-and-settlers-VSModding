@@ -17,6 +17,8 @@ public class Place(BlockPos centre)
     public readonly BlockPos Centre = centre; public readonly List<Work> Works = []; public readonly List<(float x, float z, double day, float weight)> Attacks = []; public double Meet, Came; public BlockPos? Road, Wood; public long Alarm = -99999999;
     public List<EntityBehaviorBody> People = []; public readonly Dictionary<string, BlockPos> Own = []; public string Said = "";
     public IEnumerable<Building> Houses => Works.OfType<Building>(); public IEnumerable<Building> Stores => Houses.Where(h => h.Boxes.Count > 0 && h.Cells.Any(c => c.Job == Job.Put && c.Done && h.Boxes.Contains(c.Pos))); public Pit? Pit => Works.OfType<Pit>().FirstOrDefault(p => p.Finished || p.Ever); public Smithy? Smithy => Works.OfType<Smithy>().FirstOrDefault(); public Ring? Wall => Works.OfType<Ring>().FirstOrDefault();
+    /// <summary>How many days what they have between them would feed them all, and how far that falls short of what lets anyone sleep easy. People who can count see hunger coming, and put the wall off for it while they are still fed.</summary>
+    public float Days = 9; const float Ease = 5; public float Short => GameMath.Clamp(1 - Days / Ease, 0, 1);
     public float Stock, Holds; public long Counted = -99999999; public HashSet<BlockPos>? Walks; public double Walked = -99;
     /// <summary>What they have found out about the country: where clay and ore show, which gravel is worth washing, and where any of them has looked.</summary>
     public readonly Dictionary<BlockPos, int> Lodes = []; public readonly HashSet<BlockPos> Grit = []; public readonly HashSet<(int, int)> Been = [];
@@ -60,6 +62,7 @@ public class Places(ICoreServerAPI api, HearthfolkSystem sys)
     void Count(Place p)
     {
         if (Yard.Now - p.Counted < 15000) return; p.Counted = Yard.Now; float food = 0, room = 0; foreach (var b in Boxes(p)) foreach (var s in b.Inventory) if (s.Empty) room += 32 * 90; else food += Surroundings.Eaten(s.Itemstack.Collectible) * s.StackSize; p.Stock = food; p.Holds = food + room;
+        if (p.People.Count == 0) return; foreach (var b in p.People) { if (b.entity.GetBehavior<EntityBehaviorHunger>() is { } h) food += h.Saturation; food += b.entity.GetBehavior<EntityBehaviorVillagerInv>()?.Inventory.Where(s => !s.Empty).Sum(s => Surroundings.Eaten(s.Itemstack.Collectible) * s.StackSize) ?? 0; } p.Days = food / (p.People.Count * EntityBehaviorBody.Daily);
     }
     /// <summary>What they would like to have in the store: enough to last the rest of the cold, or until the next harvest.</summary>
     public float Wish(Place p) { double y = Cal.DayOfYear / (double)Cal.DaysPerYear; float days = (float)Cal.DaysPerYear * (y is > .4 and < .92 ? .3f : .12f); return Math.Max(3, p.People.Count) * EntityBehaviorBody.Daily * days; }
