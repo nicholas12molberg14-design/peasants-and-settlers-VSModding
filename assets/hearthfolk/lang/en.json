@@ -27,6 +27,10 @@
  "hearthfolk:doing-hunting": "Hunting",
  "hearthfolk:doing-butchering": "Cutting up an animal",
  "hearthfolk:doing-fetching-a-tool": "Fetching a tool",
+ "hearthfolk:doing-taking-a-cutting": "Taking a cutting",
+ "hearthfolk:doing-sowing": "Sowing",
+ "hearthfolk:doing-planting": "Planting",
+ "hearthfolk:doing-making-a-hoe": "Making a hoe",
  "hearthfolk:doing-cooking": "Cooking",
  "hearthfolk:doing-taking-food-off-the-fire": "Taking food off the fire"
 }

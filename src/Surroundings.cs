@@ -9,10 +9,10 @@ using Vintagestory.GameContent;
 namespace Hearthfolk;
 
 /// <summary>What somebody gets out of a block, with bare hands or with a tool. Read from the block's own drops, nutrition and burning properties, so blocks from other mods count too.</summary>
-public readonly record struct Gives(float Satiety, float BurnSeconds, float Work, string? FoodCode, bool Fruits, int Straw = 0, CollectibleObject? Stone = null, bool Tree = false, float Sticks = 0, bool Root = false);
+public readonly record struct Gives(float Satiety, float BurnSeconds, float Work, string? FoodCode, bool Fruits, int Straw = 0, CollectibleObject? Stone = null, bool Tree = false, float Sticks = 0, bool Root = false, CollectibleObject? Seed = null, float Seeds = 0);
 
 /// <summary>What lies around, remembered per 16x16 patch and looked at again now and then. Everyone shares one look, so a crowd costs no more than one pair of eyes.</summary>
-public class Surroundings(ICoreServerAPI api, Tools tools)
+public class Surroundings(ICoreServerAPI api, Tools tools, Fields fields)
 {
     public const int Patch = 16; const long FreshMs = 60000;
     class Seen { public long At; public readonly List<BlockPos> Things = [], Fires = []; }
@@ -33,6 +33,8 @@ public class Surroundings(ICoreServerAPI api, Tools tools)
         if (c?.CombustibleProps is not { RequiresContainer: false, MeltingPoint: < 600, SmeltedStack.ResolvedItemstack: { } done } p || done.Collectible.NutritionProps is not { Satiety: > 0, FoodCategory: not EnumFoodCategory.NoNutrition } n) return null;
         return (done.Collectible, n.Satiety * done.StackSize / Math.Max(1, p.SmeltedRatio));
     }
+    /// <summary>What one of these feeds somebody, as it is or cooked.</summary>
+    public static float Eaten(CollectibleObject c) => c.NutritionProps is { Satiety: > 0, FoodCategory: not EnumFoodCategory.NoNutrition } n ? n.Satiety : Cooked(c)?.satiety * .8f ?? 0;
     static Block? Stub(IWorldAccessor w, Block b) => b is BlockReeds && b.Variant["state"] == "normal" ? w.GetBlock(b.CodeWithVariants(["habitat", "state"], ["land", "harvested"])) : null;
     public Block? Stub(Block b) => Stub(api.World, b);
     Gives Read(Block b, Item? tool)
@@ -40,8 +42,6 @@ public class Surroundings(ICoreServerAPI api, Tools tools)
         if (b.Id == 0 || b.Code == null) return default;
         if (b.GetBehavior<BlockBehaviorFruitingBush>() is { harvestedStacks: { } fruit } bush)
         {
-            // a bush somebody planted is somebody's
-            if (b.Variant["state"] != "wild") return default;
             var f = fruit.FirstOrDefault(d => d.ResolvedItemstack?.Collectible.NutritionProps != null); if (f == null) return default;
             return new(f.Quantity.avg * f.ResolvedItemstack.Collectible.NutritionProps.Satiety, 0, bush.harvestTime + 1, f.ResolvedItemstack.Collectible.Code.ToString(), true);
         }
@@ -53,15 +53,16 @@ public class Surroundings(ICoreServerAPI api, Tools tools)
         // loose, soft, growing things only: nothing placed, nothing that needs a tool
         if (b.RequiredMiningTier > 0 || b.Resistance > 2 || b.Variant["type"] == "placed" || b.EntityClass != null && b is not BlockReeds) return default;
         if (b.BlockMaterial is not (EnumBlockMaterial.Plant or EnumBlockMaterial.Leaves) && !b.Code.Path.StartsWith("loose")) return default;
-        float sat = 0, burn = 0, sticks = 0; string? food = null; CollectibleObject? stone = null;
+        float sat = 0, burn = 0, sticks = 0, seeds = 0; CollectibleObject? seed = null; string? food = null; CollectibleObject? stone = null;
         foreach (var d in b.Drops ?? []) if ((d.Tool == null || d.Tool == tool?.Tool) && d.ResolvedItemstack?.Collectible is { } c)
         {
-            float n = Math.Min(12, d.Quantity.avg) * d.ResolvedItemstack.StackSize; if (tools.Useful(c)) { stone = c; continue; } if (d.Tool != null) continue;
+            float n = Math.Min(12, d.Quantity.avg) * d.ResolvedItemstack.StackSize; if (tools.Useful(c)) { stone = c; continue; } if (d.Tool != null) continue; if (fields.Of(c) != null) { seed = c; seeds += n; if (c.NutritionProps == null) continue; }
+            if (b is BlockCrop) n *= BlockCrop.WildCropDropMul; // the game gives this much of a wild one, and all of one that was sown
             if (c.NutritionProps is { Satiety: > 0 } nu && nu.FoodCategory != EnumFoodCategory.NoNutrition) { sat += n * nu.Satiety; food = c.Code.ToString(); } else if (Cooked(c) is { } meal) { sat += n * meal.satiety * .8f; food = meal.food.Code.ToString(); } else { burn += n * Burn(c); if (c.Code.Path == "stick") sticks += n; }
         }
         int straw = Craft.Stalks(b); bool cut = straw > 0 && tool != null && b.Drops!.Any(d => d.Tool == tool.Tool && Craft.Straw(d.Code?.Path));
         // torn out by hand, half the stalks are wasted and it hurts; a blade takes them at a stroke
-        return sat <= 0 && burn < 2 && straw == 0 && stone == null ? default : new(sat, burn, cut ? .5f + b.Resistance * 2 / speed : 1 + b.Resistance * 2 / speed + 2 * straw, food, false, cut ? 2 * straw : straw, stone, false, sticks);
+        return sat <= 0 && burn < 2 && straw == 0 && stone == null && seed == null ? default : new(sat, burn, cut ? .5f + b.Resistance * 2 / speed : 1 + b.Resistance * 2 / speed + 2 * straw, food, false, cut ? 2 * straw : straw, stone, false, sticks, false, seed, seeds);
     }
 
     Seen Look(int cx, int cz, int dim)
@@ -75,7 +76,6 @@ public class Surroundings(ICoreServerAPI api, Tools tools)
             for (int y = top - 1; y <= top + 4; y++)
             {
                 p.Y = y; var b = ba.GetBlock(p); if (b.Id == 0) continue; if (b is not BlockReeds && ba.GetBlock(p, BlockLayersAccess.Fluid).IsLiquid()) continue; // nobody dives for it
-                if (b is BlockCrop && ba.GetBlock(p.DownCopy()) is BlockFarmland) continue; // somebody sowed that
                 if (Any(b)) { if (b is not BlockLog || ba.GetBlock(p.DownCopy()) is { BlockMaterial: EnumBlockMaterial.Soil or EnumBlockMaterial.Gravel or EnumBlockMaterial.Sand or EnumBlockMaterial.Stone }) s.Things.Add(p.Copy()); } else if (b.HasBehavior<BlockBehaviorHeatSource>() || b is BlockFirepit) s.Fires.Add(p.Copy());
             }
         }
@@ -90,10 +90,16 @@ public class Surroundings(ICoreServerAPI api, Tools tools)
     public IEnumerable<BlockEntityFirepit> Fires(Vec3d at, int range, int dim) => Near(at, range, dim).SelectMany(s => s.Fires).Select(p => api.World.BlockAccessor.GetBlockEntity(p)).OfType<BlockEntityFirepit>();
     public void NewFire(BlockPos p) => Look((int)Math.Floor(p.X / (double)Patch), (int)Math.Floor(p.Z / (double)Patch), p.dimension).Fires.Add(p.Copy());
 
+    /// <summary>What was planted belongs to whoever planted it, and theirs they leave alone until it is ripe.</summary>
+    public Gives Here(BlockPos p, Block b, Gives g)
+    {
+        if (b is BlockCrop && api.World.BlockAccessor.GetBlock(p.DownCopy()) is BlockFarmland) return fields.Ours(p) && Fields.Ripe(b) ? g with { Satiety = g.Satiety / BlockCrop.WildCropDropMul } : default;
+        return g.Fruits && b.Variant["state"] != "wild" && !fields.Ours(p) ? default : g;
+    }
     /// <summary>What is on offer at this spot right now, going by the block that is really there.</summary>
     public Gives Now(BlockPos p, List<Item> held, out Item? with)
     {
-        var b = api.World.BlockAccessor.GetBlock(p); var g = Best(b, held, out with); if (g.Work <= 0) return default;
+        var b = api.World.BlockAccessor.GetBlock(p); var g = Here(p, b, Best(b, held, out with)); if (g.Work <= 0) return default;
         if (g.Fruits && b.GetBEBehavior<BEBehaviorFruitingBush>(p)?.BState.Growthstate != EnumFruitingBushGrowthState.Ripe) return default;
         return g.Tree ? g with { BurnSeconds = g.BurnSeconds * Trunk(p), Work = 2 + g.Work * Trunk(p) * .6f } : g;
     }

@@ -1,0 +1,135 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Vintagestory.API.Common;
+using Vintagestory.API.Common.Entities;
+using Vintagestory.API.Config;
+using Vintagestory.API.Datastructures;
+using Vintagestory.API.MathTools;
+using Vintagestory.API.Server;
+using Vintagestory.GameContent;
+
+namespace Hearthfolk;
+
+/// <summary>Something that can be put in the ground: what it becomes, what one harvest feeds, how many days until the first and between the rest (0 = only one), and what it can't stand.</summary>
+public record Plant(Block Sets, float Food, float Days, float Again, bool Tilled, float Cold, float Heat, EnumSoilNutrient Eats, float Takes);
+/// <summary>A spot for a plant: how wet the ground stays and how much it has left of each thing plants eat.</summary>
+public record Plot(BlockPos Pos, bool Tilled, float Moist, float[] Left);
+
+/// <summary>The ground people work. There is no field plan: each person asks what one more plant would feed them later, and a field is what is left when many have asked. What grows, how long it takes and what kills it come from the game's own crops and bushes.</summary>
+public class Fields(ICoreServerAPI api)
+{
+    const string Key = HearthfolkSystem.Id + ".fields"; const int Far = 22, Clear = 6;
+    Dictionary<CollectibleObject, Plant>? all; readonly HashSet<BlockPos> ours = [];
+    IBlockAccessor Ba => api.World.BlockAccessor; IGameCalendar Cal => api.World.Calendar;
+    public Plant? Of(CollectibleObject? c) => c != null && (all ??= Find()).TryGetValue(c, out var p) ? p : null;
+
+    Dictionary<CollectibleObject, Plant> Find()
+    {
+        var found = new Dictionary<CollectibleObject, Plant>(); float month = Cal.DaysPerMonth;
+        foreach (var b in api.World.Blocks)
+        {
+            if (b.Code == null) continue;
+            if (b is BlockCrop crop && Ripe(crop) && api.World.GetBlock(b.CodeWithVariant("stage", "1")) is { CropProps: { } props } young)
+            {
+                float food = Feeds(b.Drops); if (food <= 0) continue; float days = props.TotalGrowthDays > 0 ? props.TotalGrowthDays / 12 * month : props.TotalGrowthMonths * month;
+                var plant = new Plant(young, food, days, 0, true, props.ColdDamageBelow, props.HeatDamageAbove, props.RequiredNutrient, props.NutrientConsumption);
+                // seed is seed, and so is the grain itself: whoever has some can eat it now or put it in the ground
+                foreach (var d in b.Drops) if (d.ResolvedItemstack?.Collectible is { } c && (c is ItemPlantableSeed || c.NutritionProps?.FoodCategory == EnumFoodCategory.Grain)) found.TryAdd(c, plant);
+            }
+            else if (b.GetBehavior<BlockBehaviorFruitingBushCutting>() != null && b.Variant["cover"] is null or "free" && b.Attributes?["maturedBlockCode"].AsString() is { } grown && api.World.GetBlock(AssetLocation.Create(grown, b.Code.Domain))?.GetBehavior<BlockBehaviorFruitingBush>() is { } bush)
+            {
+                float round = (bush.growthStageMonths[1].avg + bush.growthStageMonths[2].avg + bush.growthStageMonths[3].avg) * month / Math.Max(.1f, bush.GrowthRateMul);
+                float start = (float)(b.Attributes["matureTotalMonthsMin"].AsDouble(2) + b.Attributes["matureTotalMonthsMax"].AsDouble(4)) / 2 * month + bush.growthStageMonths[0].avg * month;
+                float food = Feeds(bush.harvestedStacks); if (food > 0) found.TryAdd(b, new(b, food, start + round, round, false, bush.ResetGrowthBelowTemperature, bush.ResetGrowthAboveTemperature, EnumSoilNutrient.N, 7));
+            }
+        }
+        return found;
+    }
+    static float Feeds(BlockDropItemStack[]? drops) => (drops ?? []).Where(d => d.Tool == null && d.ResolvedItemstack != null).Sum(d => d.Quantity.avg * d.ResolvedItemstack.StackSize * Surroundings.Eaten(d.ResolvedItemstack.Collectible));
+    public static bool Ripe(Block b) => b is BlockCrop c && c.CropProps != null && c.CurrentCropStage >= c.CropProps.GrowthStages;
+
+    /// <summary>How much less a meal is worth for being so many days off.</summary>
+    static float Later(float days) => (float)Math.Exp(-days / 45);
+    readonly Dictionary<(Block, int, int, int), (float v, double until)> weather = [];
+    /// <summary>All the meals this plant would give from now on, in food as good as in the hand. Nothing, if the cold or the heat would get it first.</summary>
+    public float Yields(Plant p, BlockPos at, float moist, float left)
+    {
+        // it eats the ground as it grows, so poor ground slows it down further
+        float days = p.Days / Math.Max(.05f, p.Tilled ? Rate(moist, left - p.Takes / 2) : 1), good = Survives(p, at, days); if (good <= 0) return 0;
+        return good * p.Food * Later(days) / (p.Again > 0 ? 1 - Later(p.Again) : 1);
+    }
+    /// <summary>The game kills a crop that has spent two days, all told, in more cold or heat than it can take, and gives less of one that has felt any. This looks ahead by the same rule.</summary>
+    float Survives(Plant p, BlockPos at, float days)
+    {
+        var k = (p.Sets, at.X >> 5, at.Z >> 5, (int)days / 4); if (weather.TryGetValue(k, out var w) && w.until > Cal.TotalDays) return w.v; float v = 1, cold = 0, heat = 0; const int Looks = 6;
+        // a bush sleeps through the winter; a crop has to be out of the ground before it
+        if (p.Again <= 0) for (int i = 0; i < Looks && v > 0; i++)
+        {
+            float c = 0, h = 0; for (int t = 0; t < 8; t++) if (Ba.GetClimateAt(at, EnumGetClimateMode.ForSuppliedDate_TemperatureOnly, Math.Floor(Cal.TotalDays + days * (i + .5) / Looks) + t / 8.0) is { } now) { if (now.Temperature < p.Cold) c += 3; if (now.Temperature > p.Heat) h += 3; }
+            float span = days / Looks; cold = Math.Max(0, cold + span * (c - (24 - c) / 10)); heat = Math.Max(0, heat + span * (h - (24 - h) / 10)); if (c + h > 0) v = Math.Min(v, .75f); if (cold > 48 || heat > 48) v = 0;
+        }
+        weather[k] = (v, Cal.TotalDays + 1); return v;
+    }
+
+    // ---- where
+    readonly Dictionary<BlockPos, (long until, List<Plot> plots)> land = [];
+    /// <summary>The game's own rule for how fast a crop grows, from how wet the ground is and how much it has left to give.</summary>
+    static float Rate(float moist, float food) => (float)Math.Pow(Math.Max(.01, moist / .7 - .143), .35) * (food > 75 ? 1.1f : food > 50 ? 1 : food > 35 ? .9f : food > 20 ? .6f : food > 5 ? .3f : .1f);
+    /// <summary>The best ground within a short walk of a fire: open to the sky, near water, rich, and next to what is already worked.</summary>
+    public List<Plot> Land(BlockPos hearth)
+    {
+        long now = api.World.ElapsedMilliseconds; if (land.TryGetValue(hearth, out var l) && l.until > now) return l.plots; var found = new List<(Plot p, float s)>(); var wet = new HashSet<(int, int, int)>(); var tops = new Dictionary<(int, int), int>(); var p = new BlockPos(hearth.dimension);
+        for (int x = -Far - 3; x <= Far + 3; x++) for (int z = -Far - 3; z <= Far + 3; z++)
+        {
+            p.Set(hearth.X + x, 0, hearth.Z + z); int y = Ba.GetTerrainMapheightAt(p); tops[(x, z)] = y; for (int d = 0; d <= 1; d++) { p.Y = y + d; if (Ba.GetBlock(p, BlockLayersAccess.Fluid) is { LiquidCode: "water" }) wet.Add((x, y + d, z)); }
+        }
+        float rain = Ba.GetClimateAt(hearth, EnumGetClimateMode.WorldGenValues)?.Rainfall ?? .4f;
+        for (int x = -Far; x <= Far; x++) for (int z = -Far; z <= Far; z++)
+        {
+            double off = Math.Sqrt(x * x + z * z); if (off < Clear || off > Far) continue; int y = tops[(x, z)]; if (Math.Abs(y - hearth.Y) > 7) continue; p.Set(hearth.X + x, y, hearth.Z + z); if (!Fit(p, out bool tilled, out var left)) continue;
+            int near = 9; for (int a = -3; a <= 3; a++) for (int b = -3; b <= 3; b++) if (wet.Contains((x + a, y, z + b))) near = Math.Min(near, Math.Max(Math.Abs(a), Math.Abs(b)));
+            float moist = Math.Max(near < 4 ? 1 - near / 4f : 0, Math.Min(.7f, rain)), rate = Rate(moist, left.Max()); int beside = 0; foreach (var f in BlockFacing.HORIZONTALS) if (ours.Contains(p.AddCopy(f).Up()) || Ba.GetBlock(p.AddCopy(f)) is BlockFarmland) beside++;
+            found.Add((new(p.UpCopy(), tilled, moist, left), rate * (1 + .15f * beside) * (tilled ? 1.3f : 1) / (1 + (float)off / 30)));
+        }
+        var plots = found.OrderByDescending(f => f.s).Take(16).Select(f => f.p).ToList(); land[hearth.Copy()] = (now + 40000, plots); return plots;
+    }
+    /// <summary>Whether this block of ground could take a plant: soil, sky above, nothing growing there that somebody would miss.</summary>
+    bool Fit(BlockPos soil, out bool tilled, out float[] left)
+    {
+        var b = Ba.GetBlock(soil); tilled = b is BlockFarmland; left = []; var up = soil.UpCopy(); var over = Ba.GetBlock(up);
+        if (Ba.GetRainMapHeightAt(soil) > up.Y || Ba.GetBlock(up, BlockLayersAccess.Fluid).Id != 0 || api.World.Claims.Get(soil)?.Length > 0) return false;
+        // weeds and dead crops can be cleared
+        bool clear = over.Id == 0 || over.BlockMaterial is EnumBlockMaterial.Plant or EnumBlockMaterial.Snow && over.Replaceable >= 5500 && over.EntityClass == null || tilled && Ba.GetBlockEntity(up) is BlockEntityDeadCrop; if (!clear) return false;
+        if (tilled) { if (!ours.Contains(up) || Ba.GetBlockEntity(soil) is not BlockEntityFarmland f) return false; left = [.. f.Nutrients]; return true; }
+        if (!b.Code.PathStartsWith("soil") || b.Variant["fertility"] is not { } kind || !BlockEntitySoilNutrition.Fertilities.TryGetValue(kind, out float rich)) return false; left = [rich, rich, rich]; return true;
+    }
+    public bool Still(Plot p) => Fit(p.Pos.DownCopy(), out _, out _);
+
+    // ---- working it
+    public bool Sow(Plot plot, Plant plant, ItemSlot seed, EntityAgent by)
+    {
+        var soil = plot.Pos.DownCopy(); if (!Fit(soil, out bool tilled, out _)) return false; var b = Ba.GetBlock(soil); if (Ba.GetBlock(plot.Pos).Id != 0) Ba.BreakBlock(plot.Pos, null); if (Ba.GetBlock(plot.Pos).Id != 0) return false;
+        if (plant.Tilled)
+        {
+            if (!tilled) { if (api.World.GetBlock(new AssetLocation("game:farmland-dry-" + b.Variant["fertility"])) is not { } earth) return false; Ba.SetBlock(earth.Id, soil); (Ba.GetBlockEntity(soil) as BlockEntityFarmland)?.OnCreatedFromSoil(b); Ba.MarkBlockDirty(soil); }
+            if (Ba.GetBlockEntity(soil) is not BlockEntityFarmland f || !f.TryPlant(plant.Sets, seed, by, new BlockSelection(soil, BlockFacing.UP, b))) return false;
+        }
+        else Ba.SetBlock(plant.Sets.Id, plot.Pos, seed.Itemstack);
+        api.World.PlaySoundAt(new AssetLocation("game:sounds/block/plant"), plot.Pos, .4); seed.TakeOut(1); seed.MarkDirty(); ours.Add(plot.Pos.Copy()); foreach (var l in land.Values) l.plots.RemoveAll(q => q.Pos.Equals(plot.Pos)); return true;
+    }
+    /// <summary>A bush can spare one cutting a year, and it takes a blade.</summary>
+    public CollectibleObject? Spares(BlockPos p, Block b) => b.GetBEBehavior<BEBehaviorFruitingBush>(p) is { } bush && Cal.TotalDays - bush.BState.LastCuttingTakenTotalDays >= Cal.DaysPerYear ? Cutting(b) : null;
+    public Block? Cutting(Block b) => b.Attributes?["cuttingBlockCode"].AsString() is { } c ? api.World.GetBlock(AssetLocation.Create(c, b.Code.Domain)) : null;
+    public void Cut(BlockPos p)
+    {
+        var b = Ba.GetBlock(p); if (Spares(p, b) is not Block c || b.GetBEBehavior<BEBehaviorFruitingBush>(p) is not { } bush) return; var s = new ItemStack(c); s.Attributes.SetString("traits", string.Join(",", bush.BState.Traits ?? []));
+        bush.BState.LastCuttingTakenTotalDays = Cal.TotalDays; bush.Blockentity.MarkDirty(true); api.World.SpawnItemEntity(s, p.ToVec3d().Add(.5, .5, .5));
+    }
+
+    /// <summary>Set by these people, not by a player.</summary>
+    public bool Ours(BlockPos p) => ours.Contains(p);
+    public IEnumerable<(BlockPos pos, Block block)> Growing => ours.Select(p => (p, Ba.GetBlock(p)));
+    public void Save() => api.WorldManager.SaveGame.StoreData(Key, ours.Select(p => $"{p.X} {p.Y} {p.Z} {p.dimension}").ToList());
+    public void Load() { foreach (var k in api.WorldManager.SaveGame.GetData<List<string>>(Key) ?? []) { var a = k.Split(' ').Select(int.Parse).ToArray(); ours.Add(new BlockPos(a[0], a[1], a[2], a[3])); } }
+}

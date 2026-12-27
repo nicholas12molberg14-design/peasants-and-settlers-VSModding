@@ -300,7 +300,7 @@
   },
   "behaviors": [
    {
-    "code": "villagerinventory"
+    "code": "hearthfolk.pack"
    },
    {
     "code": "nametag",
@@ -450,7 +450,7 @@
   },
   "behaviors": [
    {
-    "code": "villagerinventory",
+    "code": "hearthfolk.pack",
     "dropContentsOnDeath": true
    },
    {
@@ -519,7 +519,7 @@
     "code": "taskai",
     "aitasks": [
      {
-      "code": "fleeentity",
+      "code": "hearthfolk.wary",
       "entityCodes": [
        "drifter-*",
        "shiver-*",
@@ -530,10 +530,13 @@
       "seekingRange": 9,
       "fleeingDistance": 17,
       "animation": "run",
-      "animationSpeed": 1.6
+      "animationSpeed": 1.6,
+      "boldByFire": false,
+      "mincooldown": 3000,
+      "maxcooldown": 5000
      },
      {
-      "code": "fleeentity",
+      "code": "hearthfolk.wary",
       "entityCodes": [
        "wolf-*",
        "bear-*",
@@ -547,7 +550,10 @@
       "animationSpeed": 1.6,
       "skipEntityCodes": [
        "*-baby-*"
-      ]
+      ],
+      "boldByFire": true,
+      "mincooldown": 3000,
+      "maxcooldown": 5000
      },
      {
       "code": "hearthfolk.live",

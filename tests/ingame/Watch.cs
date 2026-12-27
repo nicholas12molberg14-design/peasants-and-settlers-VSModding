@@ -11,7 +11,7 @@ using Vintagestory.GameContent;
 /// <summary>Puts a group on open ground on a real server and writes down what happens. FOLK_MINUTES, FOLK_HOUR and FOLK_DAY (day of the year) set the run.</summary>
 public class Watch : ModSystem
 {
-    ICoreServerAPI api = null!; List<Entity> all = []; long start; readonly Dictionary<string, float> spent = []; Vec3d at = null!; bool stopping;
+    ICoreServerAPI api = null!; List<Entity> all = []; long start; readonly Dictionary<string, float> spent = []; Vec3d at = null!; bool stopping, skipped;
     static float Env(string n, float d) => float.TryParse(Environment.GetEnvironmentVariable(n), out var v) ? v : d;
     public override bool ShouldLoad(EnumAppSide s) => s == EnumAppSide.Server;
     void Say(string s) => api.Logger.Notification("[folk] " + s);
@@ -44,6 +44,7 @@ public class Watch : ModSystem
         api.Event.OnEntityDeath += (e, s) => { if (e is EntityAgent && e.Pos.DistanceTo(at) < 90) Say($"{e.Code.Path} {e.GetName()} killed by {s?.Type} from {s?.GetCauseEntity()?.Code.Path} {s?.GetCauseEntity()?.GetName()}"); };
         Dictionary<Entity, double> miss = []; api.Event.RegisterGameTickListener(_ => { foreach (var e in miss.Keys.ToList()) { var near = api.World.GetNearestEntity(e.Pos.XYZ, 12, 8, x => x is EntityAgent { Alive: true } && !all.Contains(x)); if (near != null) miss[e] = Math.Min(miss[e], e.Pos.XYZ.DistanceTo(near.Pos.XYZ.Add(0, near.CollisionBox.YSize / 2, 0))); if (e.Pos.Motion.Length() < .02 && e.WatchedAttributes.GetBool("stuck") || !e.Alive) { Say($"  it came within {miss[e]:0.0} of the nearest animal"); miss.Remove(e); } } }, 20);
         api.Event.OnEntitySpawn += e => { if (e is IProjectile) { miss[e] = 99; if (Environment.GetEnvironmentVariable("FOLK_GAME") != null) { int n = 0; long id = 0; id = api.Event.RegisterGameTickListener(_ => { if (n++ > 3 || !e.Alive) api.Event.UnregisterGameTickListener(id); Say($"    {e.Pos.X - at.X:0.00} {e.Pos.Y - at.Y:0.00} {e.Pos.Z - at.Z:0.00} moving {e.Pos.Motion.X:0.000} {e.Pos.Motion.Y:0.000} {e.Pos.Motion.Z:0.000} stuck {e.WatchedAttributes.GetBool("stuck")} {e.State}"); }, 20); } } if (e is IProjectile) Say($"{(e as IProjectile)?.FiredBy?.GetName()} throws {e.Code.Path} at ({(e as IProjectile)?.FiredBy?.Pos.X - at.X:0.0},{(e as IProjectile)?.FiredBy?.Pos.Y - at.Y:0.0},{(e as IProjectile)?.FiredBy?.Pos.Z - at.Z:0.0})"); };
+        Say("plants: " + string.Join(", ", api.World.Collectibles.Select(x => (x, p: api.ModLoader.GetModSystem<HearthfolkSystem>().Fields.Of(x))).Where(x => x.p != null).Select(x => $"{x.x.Code.Path} {x.p!.Food:0} food in {x.p.Days:0} days{(x.p.Again > 0 ? $" then every {x.p.Again:0}" : "")} worth {api.ModLoader.GetModSystem<HearthfolkSystem>().Fields.Yields(x.p, sp, .5f, 50):0}")));
         Say("tools from a stone and a stick: " + string.Join(" ", api.ModLoader.GetModSystem<HearthfolkSystem>().Tools.All.Select(m => m.Tool.Code.Path + "<" + m.Stone.Code.Path)));
         api.Event.RegisterGameTickListener(_ => Tell(), 60000); Tell();
     }
@@ -81,6 +82,9 @@ public class Watch : ModSystem
         if (Environment.GetEnvironmentVariable("FOLK_SCENE") is { } file) Draw(file);
         if ((int)Math.Round(min) % 5 == 0) Map();
         foreach (var e in all.Where(e => e.Alive && e.GetBehavior<EntityBehaviorTaskAI>()?.TaskManager.ActiveTasksBySlot.Any(t => t is AiTaskFleeEntity) == true)) Say("  fleeing: " + string.Join(" ", w.GetEntitiesAround(e.Pos.XYZ, 16, 8, x => x.Code.Path.StartsWith("drifter") || x.Code.Path.StartsWith("wolf") || x.Code.Path.StartsWith("bear") || x.Code.Path.StartsWith("hyena") || x.Code.Path.StartsWith("shiver") || x.Code.Path.StartsWith("bowtorn")).Select(x => x.Code.Path)));
+        var F = api.ModLoader.GetModSystem<HearthfolkSystem>().Fields; Say("  growing: " + string.Join(", ", F.Growing.GroupBy(x => x.block.Code.Path + (x.block.GetBEBehavior<BEBehaviorFruitingBush>(x.pos) is { } g ? " " + g.BState.Growthstate : "")).Select(g => $"{g.Count()} {g.Key}")));
+        // FOLK_SKIP=<days> lets the seasons run on without them, once, half way
+        if (Env("FOLK_SKIP", 0) is > 0 and var days && !skipped && min > Env("FOLK_MINUTES", 5) / 2) { skipped = true; Say($"skipping {days} days"); c.Add(days * c.HoursPerDay); }
         Say("  ends: " + string.Join(", ", AiTaskLive.Ends.OrderByDescending(x => x.Value).Select(x => $"{x.Key} {x.Value}")));
         if (!stopping && (min >= Env("FOLK_MINUTES", 5) || all.All(e => !e.Alive))) { stopping = true; float sum = spent.Values.Sum(); Say("time spent: " + string.Join(", ", spent.OrderByDescending(s => s.Value).Select(s => $"{s.Key} {100 * s.Value / sum:0}%"))); api.Server.ShutDown(); }
     }
