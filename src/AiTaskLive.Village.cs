@@ -27,13 +27,13 @@ public partial class AiTaskLive
         var have = new int[Goods.Kinds]; for (int k = 0; k < have.Length; k++) have[k] = Has(k); bool splits = Held.Any(t => t.Tool == EnumTool.Axe); int spare = splits ? have[Goods.Log] : 0; float fed = entity.GetBehavior<EntityBehaviorHunger>() is { } h ? h.Saturation / h.MaxSaturation : 1, heart = GameMath.Clamp(.1f + fed * 2.2f, .1f, 1); have[Goods.Stick] += Poles * spare;
         foreach (var w in place.Works.ToList())
         {
-            if (w.Finished) continue; Cell? can = null; double cd = 1e9; float all = 26 * heart * (1 - (w.Use switch { "baskets" => .3f, "hut" => .9f, _ => .95f }) * place.Short) * (w is Baskets ? 9 : 1 /* a basket is a dozen poles' worth of work in one piece */) * w.Worth * (w.Ever ? .5f : 1); int short_ = 0;
+            if (w.Finished) continue; Cell? can = null; double cd = 1e9; float all = 26 * heart * (1 - (w.Use switch { "baskets" => .3f, "hut" => .9f, _ => .95f }) * place.Short) * (w is Baskets ? 9 : 1 /* a basket is a dozen poles' worth of work in one piece */) * w.Worth * (w.Ever ? .5f : 1);
             foreach (var c in w.Ready(16 + place.People.Count, here))
             {
                 if (!Around.Free(c.Pos, entity.EntityId) || Hopeless(c.Pos)) continue; bool pays = true; if (c.Job == Job.Clear && !Breaks(world.BlockAccessor.GetBlock(c.Pos))) { place.Rock(); continue; } for (int k = 0; k < have.Length; k++) if ((c.Sitting > 0 ? Math.Min(c.Bill[k], c.Sitting) : c.Bill[k]) > have[k]) pays = false;
                 if (pays) { double d = c.Pos.DistanceTo(here.AsBlockPos) * (1 + .02 * c.Seconds); if (d < cd) { cd = d; can = c; } }
                 // bring enough for a few pieces at once, but nobody carries a whole house
-                if (short_ < 5) { short_++; for (int k = 0; k < have.Length; k++) if (c.Bill[k] > 0 && have[k] < Math.Min(60, 5 * c.Bill[k])) want[k] = Math.Max(want[k], all / c.Bill.Sum * (pays ? .45f : .8f) / (1 + .12f * have[k] / c.Bill[k])); }
+                for (int k = 0; k < have.Length; k++) if (c.Bill[k] > 0 && have[k] < Math.Min(60, 5 * c.Bill[k])) want[k] = Math.Max(want[k], all / c.Bill.Sum * (pays ? .45f : .8f) / (1 + .12f * have[k] / c.Bill[k]));
             }
             if (want[Goods.Stick] > 0) want[Goods.Log] = Math.Max(want[Goods.Log], want[Goods.Stick] * Poles * .8f);
             if (can == null) continue; if (w.Stand(can, here, q => Hopeless(q) || Beyond(q)) is not { } stand) { hopeless[can.Pos] = world.ElapsedMilliseconds + 60000; continue; }

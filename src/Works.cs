@@ -37,7 +37,7 @@ public class Cell(BlockPos pos, Job job, Bill bill, float seconds) { public read
 /// <summary>Something the people here have settled on making: where it stands and what is still to be done to it. What is done is read from the world, so whatever knocks a piece out makes work again.</summary>
 public abstract class Work(Yard yard, string spec)
 {
-    public readonly string Spec = spec; public readonly Yard Yard = yard; public string Name = "", Use = ""; public BlockPos At = null!; public float Worth = 1, Radius = 3; public List<Cell> Cells = []; /* what can be put by in it, and where to stand for that */ public readonly List<BlockPos> Boxes = []; public BlockPos Step = null!; public virtual BlockPos? Way => null; long looked = -99999999; int left; public bool Finished => left == 0 && looked > 0; public bool Ever;
+    public virtual string Spec => spec; public readonly Yard Yard = yard; public string Name = "", Use = ""; public BlockPos At = null!; public float Worth = 1, Radius = 3; public List<Cell> Cells = []; /* what can be put by in it, and where to stand for that */ public readonly List<BlockPos> Boxes = []; public BlockPos Step = null!; public virtual BlockPos? Way => null; long looked = -99999999; int left; public bool Finished => left == 0 && looked > 0; public bool Ever;
     /// <summary>The shape that goes in this block, or nothing where the job is not a carving.</summary>
     public abstract Carving? Cut(BlockPos p, bool covered);
     /// <summary>Whether the ground here is taken up by it, with this much room to spare.</summary>
@@ -64,7 +64,8 @@ public abstract class Work(Yard yard, string spec)
         Look(); int n = 0; var first = new Dictionary<(int, int), Job>(); (int, int) Part(Cell c) => (c.Pos.X / Stretch, c.Pos.Z / Stretch);
         foreach (var c in Cells) if (!c.Done && (!first.TryGetValue(Part(c), out var j) || c.Job < j)) first[Part(c)] = c.Job;
         var open = Cells.Select((c, i) => (c, i)).Where(q => !q.c.Done && first[Part(q.c)] is var at && q.c.Job <= (at is Job.Frame or Job.Lay ? Job.Cover : at)); if (near != null && Stretch < 100) open = open.OrderBy(q => q.c.Pos.DistanceTo(near.AsBlockPos) + q.i * .05f);
-        foreach (var (c, _) in open.ToList()) { if (n >= most) yield break; if (!Held(c)) continue; n++; yield return c; }
+        // some of each kind, so that whoever has only straw hears of the thatching although the walls are still short of earth
+        var kinds = new Dictionary<(Job, Bill), int>(); foreach (var (c, _) in open.ToList()) { var kind = (c.Job, c.Bill); int k = kinds.GetValueOrDefault(kind); if (k >= most / 3) continue; if (n >= 3 * most) yield break; if (!Held(c)) continue; kinds[kind] = k + 1; n++; yield return c; }
     }
     /// <summary>How far one part of it waits for another.</summary>
     protected virtual int Stretch => 1 << 20;
@@ -143,9 +144,13 @@ public class Baskets : Work
     public Baskets(Yard yard, string spec) : base(yard, spec)
     {
         var a = spec.Split(' '); int I(int i) => int.Parse(a[i]); Use = "baskets"; Name = "Baskets"; At = new BlockPos(I(1), I(2), I(3), I(4)); int turn = I(5), n = I(6); Radius = n / 2f + 1; Step = At.AddCopy((turn & 1) == 0 ? 0 : 1, 0, (turn & 1) == 0 ? 1 : 0);
-        for (int i = 0; i < n; i++) { int k = (i + 1) / 2 * (i % 2 == 0 ? 1 : -1); var p = At.AddCopy((turn & 1) == 0 ? k : 0, 0, (turn & 1) == 0 ? 0 : k); Boxes.Add(p); Cells.Add(new(p, Job.Put, new(Reed: Tops), 12) { Sets = yard.Find("stationarybasket-east"), Type = "reed", Turn = turn * -GameMath.PIHALF, Sitting = 6 }); }
+        for (int i = 0; i < n; i++) { int k = (i + 1) / 2 * (i % 2 == 0 ? 1 : -1); var p = At.AddCopy((turn & 1) == 0 ? k : 0, 0, (turn & 1) == 0 ? 0 : k); Boxes.Add(p); Cells.Add(new(p, Job.Put, new(Reed: a.Length > 7 ? int.Parse(a[7].Split(',')[i]) : Tops), 12) { Sets = yard.Find("stationarybasket-east"), Type = "reed", Turn = turn * -GameMath.PIHALF, Sitting = 6 }); }
     }
     public override Carving? Cut(BlockPos p, bool covered) => null;
+    /// <summary>What is woven so far goes with it, so that nothing is lost overnight.</summary>
+    public override string Spec => string.Join(' ', base.Spec.Split(' ').Take(7)) + " " + string.Join(",", Cells.Select(c => c.Bill.Reed));
+    // nobody stands where the next one goes
+    protected override bool Inside(BlockPos p) => Boxes.Contains(p);
     public override bool Over(int x, int z, int spare) => Boxes.Any(b => Math.Abs(b.X - x) <= spare && Math.Abs(b.Z - z) <= spare) || Step.X == x && Step.Z == z;
 }
 
