@@ -14,9 +14,9 @@ public static class Woodcraft
     /// <summary>0 for somebody who has never been out, towards 1 for an old forester.</summary>
     public static float Skill(EntityBehaviorBody? b) => b == null ? 0 : 1 - (float)Math.Exp(-b.Practice(Craft) / 25);
     /// <summary>At how much of its usual distance a creature notices this person. Going slowly helps anybody, knowing how to go helps more, and somebody hacking at a tree is heard as far as anyone.</summary>
-    public static float Noticed(EntityBehaviorBody b) { var v = b.entity.Pos.Motion; bool still = v.X * v.X + v.Z * v.Z < 1e-5; return (still ? .85f : 1) * (1 - .55f * Skill(b)); }
+    public static float Noticed(EntityBehaviorBody b) { var v = b.entity.Pos.Motion; bool still = v.X * v.X + v.Z * v.Z < 1e-5; return (still ? .85f : 1) * (1 - .7f * Skill(b)); }
     /// <summary>How much sooner they see what is coming.</summary>
-    public static float Sees(EntityBehaviorBody? b) => 1 + .8f * Skill(b);
+    public static float Sees(EntityBehaviorBody? b) => 1 + 1.2f * Skill(b);
 
     static Harmony? harmony;
     public static void Start()

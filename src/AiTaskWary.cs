@@ -18,6 +18,6 @@ public class AiTaskWary(EntityAgent entity, JsonObject task, JsonObject ai) : Ai
     /// <summary>How near this one may come by now. What they got used to is forgotten again within a day.</summary>
     float Share(long id) => used.TryGetValue(id, out var u) ? System.Math.Min(1, u.share + (float)(Now - u.when) / 24) : 1;
     bool Used() => targetEntity != null && Share(targetEntity.EntityId) is < 1 and var share && entity.Pos.DistanceTo(targetEntity.Pos) > Woodcraft.Reach(this) * share;
-    public override void FinishExecute(bool cancelled) { if (targetEntity is { Alive: true } it) used[it.EntityId] = (System.Math.Max(.35f, Share(it.EntityId) * .85f), Now); base.FinishExecute(cancelled); }
+    public override void FinishExecute(bool cancelled) { if (targetEntity is { Alive: true } it) used[it.EntityId] = (System.Math.Max(.8f /* never so used to it as to let it come within its own reach */, Share(it.EntityId) * .85f), Now); base.FinishExecute(cancelled); }
     public override void OnEntityHurt(DamageSource source, float damage) { if (source.GetCauseEntity() is { } by) foreach (long id in used.Keys.ToList()) if (id == by.EntityId || world.GetEntityById(id)?.FirstCodePart() == by.FirstCodePart()) used.Remove(id); base.OnEntityHurt(source, damage); }
 }

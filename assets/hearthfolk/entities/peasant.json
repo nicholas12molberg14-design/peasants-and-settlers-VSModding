@@ -311,7 +311,7 @@
    },
    {
     "code": "controlledphysics",
-    "stepHeight": 1.01
+    "stepHeight": 1.1251
    },
    {
     "code": "interpolateposition"
@@ -492,7 +492,7 @@
    },
    {
     "code": "controlledphysics",
-    "stepHeight": 1.05
+    "stepHeight": 1.1251
    },
    {
     "code": "health",
@@ -562,8 +562,8 @@
       ],
       "priority": 1.6,
       "movespeed": 0.04,
-      "seekingRange": 7,
-      "fleeingDistance": 14,
+      "seekingRange": 13,
+      "fleeingDistance": 22,
       "animation": "run",
       "animationSpeed": 1.6,
       "skipEntityCodes": [

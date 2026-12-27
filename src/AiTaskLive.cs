@@ -64,7 +64,7 @@ public partial class AiTaskLive : AiTaskBase
     static bool Bites(Entity e) => e.Alive && !e.HasBehavior<EntityBehaviorBody>() && e is not EntityPlayer && e.GetBehavior<EntityBehaviorTaskAI>()?.TaskManager.AllTasks.Any(t => t is AiTaskMeleeAttack or AiTaskMeleeAttackR) == true;
     Entity[] dangers = []; int baffled; bool shut; float alight; // shut in, and at work on the way out: that isn't forgotten over a meal
     bool Beyond(BlockPos at) => Place is { } p && Places.Beyond(p, at, entity.Pos.AsBlockPos);
-    void Offer(ref Act? best, Act a) { if (a.Reach < 50 && a.Name != "fighting") foreach (var d in dangers) { double q = d.Pos.DistanceTo(a.At); if (q < 18) a.Worth *= (float)(.05 + .95 * q * q / 324); } if (a.Reach < 50 && a.Name is not ("fighting" or Refuge_)) a.Worth /= 1 + Scars(a.At); if (abode != null && a.Reach < 50 && a.Prey == null && a.Name is not ("fighting" or Refuge_ or "going home" or "going foraging" or "exploring" or "going to the wood" or "going for reeds" or "going for clay" or "going for ore")) // those have it in already
+    void Offer(ref Act? best, Act a) { if (a.Reach < 50 && a.Name != "fighting") foreach (var d in dangers) { double q = d.Pos.DistanceTo(a.At); if (q < 25) a.Worth *= (float)(.03 + .97 * q * q / 625); } if (a.Reach < 50 && a.Name is not ("fighting" or Refuge_)) a.Worth /= 1 + Scars(a.At); if (abode != null && a.Reach < 50 && a.Prey == null && a.Name is not ("fighting" or Refuge_ or "going home" or "going foraging" or "exploring" or "going to the wood" or "going for reeds" or "going for clay" or "going for ore")) // those have it in already
         {
             // wherever it takes them, they have to get home from there, and two or three jobs share one way back
             float further = Trip(a.At) - (float)abode.DistanceTo(entity.Pos.XYZ) / BlocksPerSecond - Walk(a.At), t = Walk(a.At) + Math.Min(a.Seconds, 30) + 12; a.Worth *= t / (t + Math.Max(-.5f * t, .5f * further));
@@ -210,7 +210,7 @@ public partial class AiTaskLive : AiTaskBase
                 if (held.Any(t => t.Tool == EnumTool.Knife)) Offer(ref best, new("butchering", cut, at, 1.8f, meat.Cutting, "work", () => { if (Pack.FirstOrDefault(s => s.Itemstack.Collectible.Tool == EnumTool.Knife) is { } blade) blade.Itemstack.Collectible.DamageItem(world, entity, blade); Game.Cut(e, meat); Sweep(e.Pos.XYZ); }, e.Pos.AsBlockPos)); else for (int k = 0; k < would.Length; k++) if (lacking[k].Kind == EnumTool.Knife) would[k] = Math.Max(would[k], cut);
                 continue;
             }
-            float tough = e.GetBehavior<EntityBehaviorHealth>()?.Health ?? 1, far = GameMath.Clamp(meat.Shy + 1, 4, 12), hand = body.Practice("throwing");
+            if (!Dares(e)) continue; float tough = e.GetBehavior<EntityBehaviorHealth>()?.Health ?? 1, far = GameMath.Clamp(meat.Shy + 1, 4, 12), hand = body.Practice("throwing");
             float Hunt(Item spear) => flesh * .7f / (way + (float)(Math.Ceiling(tough / Math.Max(.1f, Game.Hits(spear))) * 12 / Game.Chance(e, far, hand)) + meat.Cutting) * 6;
             if (held.Find(t => Game.Flies(t) != null) is { } mine) Offer(ref best, new("hunting", Hunt(mine), at, far, .6f, "throw", () => Throw(e)) { Prey = e }); else for (int k = 0; k < would.Length; k++) if (Game.Flies(lacking[k].Tool) != null) would[k] = Math.Max(would[k], Hunt(lacking[k].Tool));
         }

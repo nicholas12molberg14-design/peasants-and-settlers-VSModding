@@ -172,8 +172,10 @@ public partial class AiTaskLive
     public bool Bold()
     {
         long now = world.ElapsedMilliseconds; if (now - judged < 600) return bold; judged = now; var foes = world.GetEntitiesAround(entity.Pos.XYZ, 22, 10, Bites); if (foes.Length == 0) return bold = false; float us = Mettle; if (us < .3f) return bold = false;
-        foreach (var e in world.GetEntitiesAround(entity.Pos.XYZ, 14, 6, e => e != entity && e.Alive && e.HasBehavior<EntityBehaviorBody>())) us += (Live(e)?.Mettle ?? 0) * .8f; if (Place is { } p && p.Centre.DistanceTo(entity.Pos.AsBlockPos) < 40) us *= 1.35f; return bold = us > foes.Sum(Fierce) * 1.15f;
+        foreach (var e in world.GetEntitiesAround(entity.Pos.XYZ, 14, 6, e => e != entity && e.Alive && e.HasBehavior<EntityBehaviorBody>())) us += (Live(e)?.Mettle ?? 0) * .8f; if (Place is { } p && p.Centre.DistanceTo(entity.Pos.AsBlockPos) < 40) us *= 1.35f; return bold = us > foes.Sum(Fierce) * 1.8f;
     }
+    /// <summary>Whether to go after something that turns on whoever wounds it. One spear only makes a boar angry.</summary>
+    bool Dares(Entity e) { if (!Bites(e)) return true; float us = Mettle; foreach (var o in world.GetEntitiesAround(entity.Pos.XYZ, 14, 6, o => o != entity && o.Alive && o.HasBehavior<EntityBehaviorBody>())) us += (Live(o)?.Mettle ?? 0) * .8f; return us > Fierce(e) * 2.2f; }
     const string Refuge_ = "running for the fire"; long fled; Vec3d? refuge;
     /// <summary>With a beast after them that they can't face, the nearest fire that is burning, unless the beast stands between. No beast likes to come in to one.</summary>
     public Vec3d? Refuge()
