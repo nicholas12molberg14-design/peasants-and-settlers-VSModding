@@ -27,7 +27,7 @@ public partial class AiTaskLive
         var have = new int[Goods.Kinds]; for (int k = 0; k < have.Length; k++) have[k] = Has(k); bool splits = Held.Any(t => t.Tool == EnumTool.Axe); int spare = splits ? have[Goods.Log] : 0; float fed = entity.GetBehavior<EntityBehaviorHunger>() is { } h ? h.Saturation / h.MaxSaturation : 1, heart = GameMath.Clamp(.1f + fed * 2.2f, .1f, 1); have[Goods.Stick] += Poles * spare;
         foreach (var w in place.Works.ToList())
         {
-            if (w.Finished) continue; Cell? can = null; double cd = 1e9; float all = 26 * heart * (1 - (w.Use switch { "baskets" => .3f, "hut" => .9f, _ => .95f }) * place.Short) * (w is Baskets ? 5 : 1 /* a basket is a dozen poles' worth of work in one piece */) * w.Worth * (w.Ever ? .5f : 1); int short_ = 0;
+            if (w.Finished) continue; Cell? can = null; double cd = 1e9; float all = 26 * heart * (1 - (w.Use switch { "baskets" => .3f, "hut" => .9f, _ => .95f }) * place.Short) * (w is Baskets ? 9 : 1 /* a basket is a dozen poles' worth of work in one piece */) * w.Worth * (w.Ever ? .5f : 1); int short_ = 0;
             foreach (var c in w.Ready(16 + place.People.Count, here))
             {
                 if (!Around.Free(c.Pos, entity.EntityId) || Hopeless(c.Pos)) continue; bool pays = true; if (c.Job == Job.Clear && !Breaks(world.BlockAccessor.GetBlock(c.Pos))) { place.Rock(); continue; } for (int k = 0; k < have.Length; k++) if ((c.Sitting > 0 ? Math.Min(c.Bill[k], c.Sitting) : c.Bill[k]) > have[k]) pays = false;
@@ -104,7 +104,7 @@ public partial class AiTaskLive
     {
         var bag = entity.GetBehavior<EntityBehaviorPack>(); if (bag == null) return;
         // a basket on the back carries three more bundles, as it does for a player
-        int tops = Has(Goods.Reed); if (bag.Worn < EntityBehaviorPack.Most) { want[Goods.Reed] = Math.Max(want[Goods.Reed], 4.5f / (1 + bag.Worn)); if (tops >= EntityBehaviorPack.Tops) Offer(ref best, new("weaving a basket", 26f / (1 + bag.Worn), entity.Pos.XYZ, 99, 14, "work", () => { if (Has(Goods.Reed) < EntityBehaviorPack.Tops) return; int need = EntityBehaviorPack.Tops; foreach (var s in Pack.Where(s => Goods.Of(s.Itemstack.Collectible) == Goods.Reed).ToList()) { int k = Math.Min(need, s.StackSize); s.TakeOut(k); s.MarkDirty(); if ((need -= k) <= 0) break; } bag.Worn++; body.Practise("weaving"); })); }
+        int tops = Has(Goods.Reed); if (bag.Worn < EntityBehaviorPack.Most && (bag.Worn == 0 || !place.Works.Any(w => w is Baskets && !w.Ever))) { want[Goods.Reed] = Math.Max(want[Goods.Reed], 4.5f / (1 + bag.Worn)); if (tops >= EntityBehaviorPack.Tops) Offer(ref best, new("weaving a basket", 26f / (1 + bag.Worn), entity.Pos.XYZ, 99, 14, "work", () => { if (Has(Goods.Reed) < EntityBehaviorPack.Tops) return; int need = EntityBehaviorPack.Tops; foreach (var s in Pack.Where(s => Goods.Of(s.Itemstack.Collectible) == Goods.Reed).ToList()) { int k = Math.Min(need, s.StackSize); s.TakeOut(k); s.MarkDirty(); if ((need -= k) <= 0) break; } bag.Worn++; body.Practise("weaving"); })); }
         var near = place.Stores.Where(h => h.Way == null && !Hopeless(h.Step)).OrderBy(h => h.Step.DistanceTo(entity.Pos.AsBlockPos)).FirstOrDefault(); if (near == null) return; var at = near.Step.ToVec3d().Add(.5, 0, .5); IEnumerable<BlockEntityContainer> Of_(Work h) => h.Boxes.Select(b => world.BlockAccessor.GetBlockEntity(b)).OfType<BlockEntityContainer>();
         for (int k = 0; k < Goods.Kinds; k++) if (want[k] > 0 && place.Stuff[k] > 3 && k != Goods.Earth)
         {
@@ -187,11 +187,12 @@ public partial class AiTaskLive
     float Scars(Vec3d at) { float s = 0; foreach (var (x, z, w) in scars) { double d = (x - at.X) * (x - at.X) + (z - at.Z) * (z - at.Z); if (d < 900) s += w * (float)Math.Exp(-d / 200); } return s / Math.Max(.4f, Mettle); }
     void Fight(ref Act? best, Vec3d here)
     {
-        if (dangers.Length == 0 || !Bold()) return; var foe = dangers.MinBy(e => e.Pos.DistanceTo(here))!; float far = (float)foe.Pos.DistanceTo(here); bool spears = Pack.Where(s => s.Itemstack.Collectible is Item i && Game.Flies(i) != null).Sum(s => s.StackSize) > 1; if (far > 24 || foe.FeetInLiquid) return;
+        if (dangers.Length == 0 || !Bold()) return; var foe = dangers.Where(e => !(missed.TryGetValue(e.EntityId, out long wait) && wait > world.ElapsedMilliseconds)).MinBy(e => e.Pos.DistanceTo(here)); if (foe == null) return; float far = (float)foe.Pos.DistanceTo(here); bool spears = Pack.Where(s => s.Itemstack.Collectible is Item i && Game.Flies(i) != null).Sum(s => s.StackSize) > 1; if (far > 24 || foe.FeetInLiquid) return;
         // a wild animal that is minding its own business is left to
         if (far > 9 && !foe.Code.Path.StartsWith("drifter") && !Hunts(foe)) return; if (Place is { } p && p.Alarm < world.ElapsedMilliseconds - 5000) p.Alarm = world.ElapsedMilliseconds;
-        Offer(ref best, new("fighting", 60, foe.Pos.XYZ, spears && far > 5 ? 9 : 2.3f + foe.CollisionBox.XSize / 2, .7f, spears && far > 5 ? "throw" : "hit", () => { if (spears && foe.Pos.DistanceTo(entity.Pos.XYZ) > 4) Throw(foe); else Strike(foe); }) { Prey = foe });
+        Offer(ref best, new("fighting", 60, foe.Pos.XYZ, spears && far > 5 ? 9 : 2.3f + foe.CollisionBox.XSize / 2, .7f, spears && far > 5 ? "throw" : "hit", () => { float hp = foe.GetBehavior<EntityBehaviorHealth>()?.Health ?? 0; if (foe.EntityId != facing || hp < hurt) { facing = foe.EntityId; hurt = hp; blows = 0; } else if (++blows > 12) { missed[facing] = world.ElapsedMilliseconds + 240000; blows = 0; } /* what cannot be got at is let be */ if (spears && foe.Pos.DistanceTo(entity.Pos.XYZ) > 4) Throw(foe); else Strike(foe); }) { Prey = foe });
     }
+    long facing; float hurt; int blows;
     static bool Hunts(Entity e) => e.GetBehavior<EntityBehaviorTaskAI>()?.TaskManager.ActiveTasksBySlot.Any(t => t is AiTaskSeekEntity or AiTaskMeleeAttack or AiTaskThrowAtEntity) == true;
     void Strike(Entity foe)
     {
@@ -204,6 +205,6 @@ public partial class AiTaskLive
     {
         if (dark < .45f) return; double now = world.Calendar.TotalDays; float threat = place.Threat(now); if (threat < .2f) return; int on = place.People.Count(b => b != body && b.Doing == "standing-guard"), need = Math.Min(place.People.Count / 3, (int)Math.Ceiling(threat / 1.5f)); if (on >= need || body.Tired > .75f) return;
         float from = place.Worst(now); BlockPos? post = null; if (place.Wall is { Ever: true } wall && wall.Gates.Count > 0) post = wall.Gates[on % wall.Gates.Count]; else { double r = (place.Wall?.Reach(from) ?? 14) - 2, a = from + (on % 3 - 1) * .5; post = place.Centre.AddCopy((int)(Math.Cos(a) * r), 0, (int)(Math.Sin(a) * r)); }
-        post = post.Copy(); post.Y = Places.Yard.Ground(post.X, post.Z, post.dimension) + 1; if (!Footing.Stand(post)) post = Footing.Beside(post, world.Rand) ?? post; Offer(ref best, new("standing guard", 14 * Math.Min(1.4f, Mettle) * Math.Min(1.5f, .5f + threat * .3f), post.ToVec3d().Add(.5, 0, .5), 1.5f, 22, "look", null));
+        post = post.Copy(); post.Y = Places.Yard.Ground(post.X, post.Z, post.dimension) + 1; if (!Footing.Stand(post)) post = Footing.Beside(post, world.Rand) ?? post; Offer(ref best, new("standing guard", 14 * Math.Min(1.4f, Mettle * Mettle * Mettle) /* the hurt are left to sleep */ * Math.Min(1.5f, .5f + threat * .3f), post.ToVec3d().Add(.5, 0, .5), 1.5f, 22, "look", null));
     }
 }

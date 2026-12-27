@@ -37,7 +37,7 @@ public partial class AiTaskLive : AiTaskBase
     /// <summary>What a thing is worth keeping when the arms are full.</summary>
     float Keep(ItemStack s)
     {
-        var c = s.Collectible; if (c.Tool is { } k) return Pack.Count(x => x.Itemstack.Collectible.Tool == k) > 1 ? 5 : 1e6f; if (Wanted(c)) return 300; if (Goods.Of(c) is >= Goods.Log and var g && (want[g] > 0 || g >= Goods.Clay)) return Math.Min(40, s.StackSize) * (g >= Goods.Clay ? 40 : g == Goods.Log ? 45 : 9); if (s.Block == Metal.Pan) return 400; if (s.Block is BlockWateringCan) return 1e5f; if (c is ItemTreeSeed) return 14; if (c.NutritionProps == null && Fields.Of(c) is { } p) return Math.Min(12, s.StackSize) * p.Food * .5f;
+        var c = s.Collectible; if (c.Tool is { } k) return Pack.Count(x => x.Itemstack.Collectible.Tool == k) > 1 ? 5 : 1e6f; if (Wanted(c)) return 300; if (Goods.Of(c) is >= Goods.Log and var g && (want[g] > 0 || g >= Goods.Clay)) return Math.Min(40, s.StackSize) * (g >= Goods.Clay ? 40 : g == Goods.Stone ? 30 : 45); if (s.Block == Metal.Pan) return 400; if (s.Block is BlockWateringCan) return 1e5f; if (c is ItemTreeSeed) return 14; if (c.NutritionProps == null && Fields.Of(c) is { } p) return Math.Min(12, s.StackSize) * p.Food * .5f;
         return FoodIn(s) * Trust(c.Code.ToString()) + RawIn(s) * .7f + Math.Min(2000, FuelIn(s)) * .15f + (c.Code.Path == "stick" ? Math.Min(24, s.StackSize) * 12 : 0) + (Craft.Straw(c.Code.Path) ? Math.Min(24, s.StackSize) * 10 : 0);
     }
     bool Wanted(CollectibleObject stone) => Tools.All.Any(m => m.Stone == stone && !Pack.Any(s => s.Itemstack.Collectible.Tool == m.Kind));
@@ -96,7 +96,7 @@ public partial class AiTaskLive : AiTaskBase
         // the pit has to be there still, and to be one the rain will spare
         Vec3d? hearth = body.Hearth is { } hp && hp.DistanceTo(here.AsBlockPos) < 150 && (ba.GetBlockEntity(hp) is BlockEntityFirepit { } hf ? hf.IsBurning || Lasts(hp, Rain(here)) > .3f : ba.GetChunkAtBlockPos(hp) == null) ? hp.ToVec3d().Add(.5, 0, .5) : null;
 
-        dangers = world.GetEntitiesAround(here, 32, 12, Bites); Array.Clear(want); var place = Place; abode = place != null ? place.Centre.ToVec3d().Add(.5, 0, .5) : null; Remember(place); if (place != null && place.Works.Count > 0 && body.Home != null) hearth = place.Centre.ToVec3d().Add(.5, 0, .5); Fight(ref best, here); if (Refuge() is { } safe) Offer(ref best, new(Refuge_, 55, safe, 3.5f, 3, "look", null));
+        dangers = world.GetEntitiesAround(here, 32, 12, Bites); Array.Clear(want); var place = Place; abode = place != null ? place.Centre.ToVec3d().Add(.5, 0, .5) : null; Remember(place); if (place != null && place.Works.Count > 0 && body.Home != null) hearth = place.Centre.ToVec3d().Add(.5, 0, .5); Fight(ref best, here); if (Refuge() is { } safe) Offer(ref best, new(Refuge_, safe.DistanceTo(here) > 5 ? 1e4f : 55 /* they drop everything for it, so nothing may win over it */, safe, 3.5f, 3, "look", null));
         // under a low eave, with a bank all round: bend down and come out from under it
         if (baffled >= 3 && Footing.Duck(here, entity.Pos.Dimension) is { } clear) { entity.Pos.SetPos(clear.ToVec3d().Add(.5, .01, .5)); entity.Pos.Motion.Set(0, 0, 0); baffled = 0; here = entity.Pos.XYZ; }
         // shut in: get to work on the way out
@@ -266,7 +266,7 @@ public partial class AiTaskLive : AiTaskBase
         return best;
     }
     // by day only somebody worn out lies down
-    float Sleepy(float dark) => 14 * (float)Math.Pow(body.Tired, 12) + 26 * dark * body.Tired * body.Tired;
+    float Sleepy(float dark) => 14 * (float)Math.Pow(body.Tired, 24) + 26 * dark * body.Tired * body.Tired;
     static float Sight(float dark) => 1 - .55f * dark;
     List<(BlockPos, Weathered)> Sleepers() => world.GetEntitiesAround(body.Hearth!.ToVec3d(), 90, 40, e => e.Alive && e.HasBehavior<EntityBehaviorBody>()).Select(e => e.GetBehavior<EntityBehaviorBody>()).Where(b => b.Bed != null && b.Hearth != null && b.Hearth.Equals(body.Hearth) && b.Bed.DistanceTo(b.Hearth) < 7).Select(b => (b.Bed!, b.Lately)).ToList();
     void Build(Part p)
@@ -276,7 +276,7 @@ public partial class AiTaskLive : AiTaskBase
         Use(p.Sticks, c => c == "stick"); Use(p.Straw, Craft.Straw);
     }
     // a nap is over when it is light and they are rested enough
-    bool Woken() => Place is { } p && world.ElapsedMilliseconds - p.Alarm < 9000 && p.Centre.DistanceTo(entity.Pos.AsBlockPos) < 45 && Mettle > .8f || body.Tired < .04f || body.Tired < .25f && world.Calendar.GetDayLightStrength(entity.Pos.AsBlockPos) > .5f || body.Warmth < .3f || (entity.GetBehavior<EntityBehaviorHunger>()?.Saturation ?? 999) < 60 && Food > 0;
+    bool Woken() => Place is { } p && world.ElapsedMilliseconds - p.Alarm < 9000 && p.Centre.DistanceTo(entity.Pos.AsBlockPos) < 45 && Mettle > .8f || body.Tired < .04f || body.Tired < (world.Calendar.HourOfDay > 11 ? .6f : .25f) /* a nap in the afternoon is a nap */ && world.Calendar.GetDayLightStrength(entity.Pos.AsBlockPos) > .5f || body.Warmth < .3f || (entity.GetBehavior<EntityBehaviorHunger>()?.Saturation ?? 999) < 60 && Food > 0;
     static AiTaskLive? Live(Entity e) => e.GetBehavior<EntityBehaviorTaskAI>()?.TaskManager.GetTask<AiTaskLive>();
 
     // ---- places
@@ -404,7 +404,7 @@ public partial class AiTaskLive : AiTaskBase
     void Go()
     {
         if (act!.Name == "jumping down") { int now = ++stage; fresh = false; pathTraverser.WalkTowards(act.At.Clone(), Pace, .3f, () => { }, () => { if (now == stage && !there && !Close(1)) { failed = true; why = "stuck"; } }); return; }
-        int mine = ++stage; fresh = true; from = entity.Pos.XYZ; aimed = act!.At.Clone(); bool run = act.Name == Refuge_; var leg = Leg(); var goal = leg ?? act.At.Clone(); Play(run ? "run" : "walk"); bool ok = pathTraverser.NavigateTo_Async(goal, run ? .042f : Pace, Corner, () => { if (mine == stage && leg != null) { again = true; turned = 0; } }, () => { if (mine == stage && !there && !Close(1)) { if (entity.Pos.DistanceTo(from) > 1.5) again = true; else if (aside < 4 && Footing.Beside(entity.Pos.AsBlockPos, world.Rand) is { } step) { aside++; StepAside(step); } else { failed = true; why = $"stuck {(act.At.Y - entity.Pos.Y) switch { > 2 => "below", < -2 => "above", _ => "level with" }} it"; } } }, () => { if (mine != stage) return; if (leg != null && ++turned < 7) { again = true; return; } failed = true; baffled++; why = "no way there"; }, (leg != null ? 5000 : act.Search) + (int)Math.Min(20000, 80 * Math.Max(0, entity.Pos.DistanceTo(goal) - 25) + 1500 * baffled), act.Reach > 1 ? 2 : 0); if (!ok) { failed = true; why = "could not set off"; }
+        int mine = ++stage; fresh = true; from = entity.Pos.XYZ; aimed = act!.At.Clone(); bool run = act.Name == Refuge_; var leg = Leg(); var goal = leg ?? act.At.Clone(); Play(run ? "run" : "walk"); bool ok = pathTraverser.NavigateTo_Async(goal, run ? .042f : Pace, Corner, () => { if (mine == stage && leg != null) { again = true; turned = 0; } }, () => { if (mine == stage && !there && !Close(1)) { if (entity.Pos.DistanceTo(from) > 1.5) again = true; else if (aside < 4 && Footing.Beside(entity.Pos.AsBlockPos, world.Rand) is { } step) { aside++; StepAside(step); } else { failed = true; why = $"stuck {(act.At.Y - entity.Pos.Y) switch { > 2 => "below", < -2 => "above", _ => "level with" }} it"; } } }, () => { if (mine != stage) return; if (leg != null && ++turned < 7) { again = true; return; } baffled++; /* wedged in beside something: a step to one side changes what the way looks like */ if (baffled > 5 && aside < 3 && Footing.Beside(entity.Pos.AsBlockPos, world.Rand) is { } off) { aside++; StepAside(off); return; } failed = true; why = "no way there"; }, (leg != null ? 5000 : act.Search) + (int)Math.Min(20000, 80 * Math.Max(0, entity.Pos.DistanceTo(goal) - 25) + 1500 * baffled), act.Reach > 1 ? 2 : 0); if (!ok) { failed = true; why = "could not set off"; }
     }
     /// <summary>Nobody on a long walk knows every step of it before setting out. They make for somewhere they can see on the way, and if there is no getting there, for somewhere more to the side.</summary>
     Vec3d? Leg()
