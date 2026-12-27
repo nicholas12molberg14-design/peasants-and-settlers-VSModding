@@ -118,7 +118,7 @@ public partial class AiTaskLive
         if (alone && !Around.Free(on, entity.EntityId) || Hopeless(on)) return; BlockPos? spot = null; double bd = 1e9; var me = entity.Pos.AsBlockPos; for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++) for (int y = 1; y >= -1; y--) { var p = on.AddCopy(x, y, z); if (x == 0 && z == 0 || Math.Abs(x) + Math.Abs(z) > 3 || !Footing.Stand(p) || Hopeless(p)) continue; double d = p.DistanceTo(me) + Math.Abs(x) + Math.Abs(z); if (d < bd) { bd = d; spot = p; } }
         if (spot == null) return; Offer(ref best, new(what, worth * (secs + 6) / (Walk(spot.ToVec3d()) + secs + 6), spot.ToVec3d().Add(.5, 0, .5), 1, secs, "work", done, alone ? on : null));
     }
-    void Get(ItemStack s) { if (Room(s, out var drop) && drop != null) { world.SpawnItemEntity(drop.TakeOutWhole(), entity.Pos.XYZ.Add(0, .3, 0)); drop.MarkDirty(); } if (!entity.TryGiveItemStack(s) || s.StackSize > 0) world.SpawnItemEntity(s, entity.Pos.XYZ); }
+    void Get(ItemStack s) { if (Room(s, out var drop) && drop != null) Shed(drop); if (!entity.TryGiveItemStack(s) || s.StackSize > 0) world.SpawnItemEntity(s, entity.Pos.XYZ); }
     void Noise(string what) => world.PlaySoundAt(new AssetLocation(what), entity, null, true, 24);
     /// <summary>Into the chest with what it is short of, the logs split on the way.</summary>
     void Bring(Smithy w)

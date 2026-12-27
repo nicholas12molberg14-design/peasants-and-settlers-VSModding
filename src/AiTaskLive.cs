@@ -48,6 +48,9 @@ public partial class AiTaskLive : AiTaskBase
         if (inv.Any(x => x.Empty && x is not Pocket { Open: false } || !x.Empty && x.Itemstack.Collectible == s.Collectible && x.StackSize < s.Collectible.MaxStackSize)) return true;
         drop = inv.Where(x => !x.Empty).MinBy(x => Keep(x.Itemstack)); return drop != null && Keep(s) > 1.3f * Keep(drop.Itemstack);
     }
+    /// <summary>Puts something down to make room for something better, and leaves it there. Otherwise they would stand there all day changing one thing for another.</summary>
+    void Shed(ItemSlot drop) { if (shed.Count > 30) shed.Clear(); if (world.SpawnItemEntity(drop.TakeOutWhole(), entity.Pos.XYZ.Add(0, .3, 0)) is { } e) shed[e.EntityId] = world.Calendar.TotalHours + 12; drop.MarkDirty(); }
+    readonly Dictionary<long, double> shed = []; bool Mine(Entity e) => shed.TryGetValue(e.EntityId, out double until) && until > world.Calendar.TotalHours;
     List<Item> Held => Pack.Select(s => s.Itemstack.Collectible).OfType<Item>().Where(i => i.Tool != null).Distinct().ToList();
     Making? Strikes(EnumTool kind, CollectibleObject stone) => Tools.All.Find(m => m.Kind == kind && m.Stone == stone);
     static float FoodIn(ItemStack s) => s.Collectible.NutritionProps is { Satiety: > 0, FoodCategory: not EnumFoodCategory.NoNutrition } n ? n.Satiety * s.StackSize : 0;
@@ -264,7 +267,7 @@ public partial class AiTaskLive : AiTaskBase
             Offer(ref best, new("fetching a tool", (1 + Math.Max(0, would[k] - bw) * 15) * 6 / (Walk(e.Pos.XYZ) * Round(e.Pos.XYZ) + 2), e.Pos.XYZ, 1.8f, .8f, "gather", () => Fetch(e), e.Pos.AsBlockPos));
         }
         // ---- anything lying about, whoever dropped it
-        foreach (var e in world.GetEntitiesAround(here, 12, 4, e => e is EntityItem { Itemstack: not null }))
+        foreach (var e in world.GetEntitiesAround(here, 12, 4, e => e is EntityItem { Itemstack: not null } && !Mine(e)))
         {
             var s = ((EntityItem)e).Itemstack; float v = ((FoodIn(s) * Trust(s.Collectible.Code.ToString()) + .7f * RawIn(s)) * Math.Max(foodWorth, .02f) + FuelIn(s) * Math.Max(fuelWorth, .01f) + (Goods.Of(s.Collectible) is >= 0 and var good ? Math.Min(12, s.StackSize) * want[good] : 0) + (s.Collectible is ItemTreeSeed && place != null && !Pack.Any(x => x.Itemstack.Collectible is ItemTreeSeed) ? 2 : 0) + (s.Collectible.NutritionProps == null && Fields.Of(s.Collectible) != null ? s.StackSize * SeedWorth(s.Collectible) : 0)) / (Walk(e.Pos.XYZ) + 1) * 6; var at = e.Pos.AsBlockPos; if (v <= 0 || !Room(s, out _) || e.Pos.Y > ba.GetTerrainMapheightAt(at) + 3.2) continue; // caught in a tree
             if (Around.Free(at, entity.EntityId)) Offer(ref best, new("picking up", v, e.Pos.XYZ, 1.6f, .7f, "gather", () => { if (Sweep(e.Pos.XYZ) == 0) Give(); }, at));
@@ -369,14 +372,14 @@ public partial class AiTaskLive : AiTaskBase
     void Fetch(Entity e)
     {
         if (e is EntityItem) { PickUp(e); return; } if (!e.Alive || e is not IProjectile { ProjectileStack: { } s }) return; e.Die(EnumDespawnReason.PickedUp); s.ResolveBlockOrItem(world);
-        if (Room(s, out var drop) && drop != null) { world.SpawnItemEntity(drop.TakeOutWhole(), entity.Pos.XYZ.Add(0, .3, 0)); drop.MarkDirty(); } if (!entity.TryGiveItemStack(s) || s.StackSize > 0) world.SpawnItemEntity(s, entity.Pos.XYZ);
+        if (Room(s, out var drop) && drop != null) Shed(drop); if (!entity.TryGiveItemStack(s) || s.StackSize > 0) world.SpawnItemEntity(s, entity.Pos.XYZ);
     }
     /// <summary>Gathers up what lies within arm's reach, not one stick at a time.</summary>
     int Sweep(Vec3d at) { int n = 0; foreach (var e in world.GetEntitiesAround(at, 2.2f, 1.6f, e => e is EntityItem)) { int had = ((EntityItem)e).Itemstack?.StackSize ?? 0; PickUp(e); if (!e.Alive || ((EntityItem)e).Itemstack?.StackSize != had) n++; } return n; }
     void PickUp(Entity e)
     {
-        if (e is not EntityItem { Alive: true, Itemstack: { } s } it) return; if (FoodIn(s) <= 0 && RawIn(s) <= 0 && FuelIn(s) <= 0 && !Craft.Straw(s.Collectible.Code.Path) && s.Collectible.Tool == null && !Wanted(s.Collectible) && Fields.Of(s.Collectible) == null && !(Goods.Of(s.Collectible) is >= 0 and var good && want[good] > 0) && !(s.Collectible is ItemTreeSeed && Place != null)) return;
-        if (!Room(s, out var drop)) return; if (drop != null) { world.SpawnItemEntity(drop.TakeOutWhole(), entity.Pos.XYZ.Add(0, .3, 0)); drop.MarkDirty(); }
+        if (e is not EntityItem { Alive: true, Itemstack: { } s } it || Mine(e)) return; if (FoodIn(s) <= 0 && RawIn(s) <= 0 && FuelIn(s) <= 0 && !Craft.Straw(s.Collectible.Code.Path) && s.Collectible.Tool == null && !Wanted(s.Collectible) && Fields.Of(s.Collectible) == null && !(Goods.Of(s.Collectible) is >= 0 and var good && want[good] > 0) && !(s.Collectible is ItemTreeSeed && Place != null)) return;
+        if (!Room(s, out var drop)) return; if (drop != null) Shed(drop);
         entity.TryGiveItemStack(s); if (s.StackSize <= 0) it.Die(EnumDespawnReason.PickedUp); else it.WatchedAttributes.MarkAllDirty();
     }
     /// <summary>The best armful for this fire. A pit holds one kind of fuel, so another kind only goes on if it beats what lies there.</summary>
@@ -433,9 +436,9 @@ public partial class AiTaskLive : AiTaskBase
         float dread = Dread(entity); var fierce = dangers.Where(d => d.Alive && Beasts.Comes(d) > 0).Select(d => (at: d.Pos.XYZ, comes: Beasts.Comes(d))).Concat(Place?.Lairs.Values.Select(l => (l.at, l.comes)) ?? []).Where(f => Math.Abs(f.at.Y - entity.Pos.Y) < 12 /* not from the bottom of a cave */).Select(f => (f.at.X, f.at.Z, f.comes)).ToList(); if (far < Far && !Barred(act.At.X, act.At.Z)) return null;
         // whether the straight way there leads past something that would come at them
         bool Barred(double x, double z, float wide = 5) { double ux = x - entity.Pos.X, uz = z - entity.Pos.Z, l = Math.Max(1, ux * ux + uz * uz); foreach (var (fx, fz, comes) in fierce) { double room = (comes + wide) * dread; double t = Math.Clamp(((fx - entity.Pos.X) * ux + (fz - entity.Pos.Z) * uz) / l, 0, 1), ex = entity.Pos.X + ux * t - fx, ez = entity.Pos.Z + uz * t - fz; if (t > .02 && ex * ex + ez * ez < room * room) return true; } return false; }
-        for (int i = turned; i < 7; i++)
+        foreach (float wide in new[] { 5, 1.5f }) /* well clear of it if they can, and past the end of its reach if they must */ for (int i = turned; i < 7; i++)
         {
-            double off = (i + 1) / 2 * .45 * (i % 2 == 0 ? 1 : -1), a = Math.Atan2(dz, dx) + off, r = Math.Min(far, Sees - 3 * i); var p = new BlockPos((int)(entity.Pos.X + Math.Cos(a) * r), 0, (int)(entity.Pos.Z + Math.Sin(a) * r), entity.Pos.Dimension); if (world.BlockAccessor.GetMapChunkAtBlockPos(p) == null || Barred(p.X, p.Z)) continue;
+            double off = (i + 1) / 2 * .45 * (i % 2 == 0 ? 1 : -1), a = Math.Atan2(dz, dx) + off, r = Math.Min(far, Sees - 3 * i); var p = new BlockPos((int)(entity.Pos.X + Math.Cos(a) * r), 0, (int)(entity.Pos.Z + Math.Sin(a) * r), entity.Pos.Dimension); if (world.BlockAccessor.GetMapChunkAtBlockPos(p) == null || Barred(p.X, p.Z, wide)) continue;
             p.Y = Places.Yard.Ground(p.X, p.Z, p.dimension) + 1; for (int k = 0; k < 9; k++) { var q = p.AddCopy(k % 3 - 1, 0, k / 3 - 1); if (Footing.Stand(q)) { turned = i; return q.ToVec3d().Add(.5, 0, .5); } }
         }
         shut = Barred(act.At.X, act.At.Z, 1.5f); return null;
