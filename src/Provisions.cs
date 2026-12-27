@@ -25,7 +25,7 @@ public class Provisions(ICoreServerAPI api, Fields fields)
         foreach (var house in people.GroupBy(e => e.GetBehavior<EntityBehaviorBody>()?.Kin ?? "")) foreach (var e in house)
         {
             Give(e, Find("knife-generic-flint"), 1); Give(e, Find(tools[i % tools.Length]), 1); if (house.Count() == 1) Give(e, Find(tools[(i + 1) % tools.Length]), 1);
-            var bread = Find("bread-spelt-perfect"); var meat = Find("redmeat-cured"); Give(e, bread, Days(bread, Bread)); Give(e, meat, Days(meat, Meat)); if (seeds.Count > 0) Give(e, seeds[i % seeds.Count], 12); Give(e, Find("stick"), 48); Give(e, Find("drygrass"), 48); i++;
+            var bread = Find("bread-spelt-perfect"); var meat = Find("redmeat-cured"); Give(e, bread, Days(bread, Bread)); Give(e, meat, Days(meat, Meat)); if (seeds.Count > 0) Give(e, seeds[i % seeds.Count], 12); Give(e, Find("stick"), 48); Give(e, Find("drygrass"), 48); if (i % 3 == 1) Give(e, api.World.GetBlock(new AssetLocation("game:wateringcan-brown-fired")), 1); i++;
         }
     }
     /// <summary>Whoever sets out asks first what grows there: something quick to eat soon, and what gives most for its time after that.</summary>

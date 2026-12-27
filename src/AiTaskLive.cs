@@ -37,7 +37,7 @@ public partial class AiTaskLive : AiTaskBase
     /// <summary>What a thing is worth keeping when the arms are full.</summary>
     float Keep(ItemStack s)
     {
-        var c = s.Collectible; if (c.Tool is { } k) return Pack.Count(x => x.Itemstack.Collectible.Tool == k) > 1 ? 5 : 1e6f; if (Wanted(c)) return 300; if (Goods.Of(c) is >= Goods.Log and var g && (want[g] > 0 || g >= Goods.Clay)) return Math.Min(40, s.StackSize) * (g >= Goods.Clay ? 40 : 9); if (s.Block == Metal.Pan) return 400; if (c is ItemTreeSeed) return 14; if (c.NutritionProps == null && Fields.Of(c) is { } p) return Math.Min(12, s.StackSize) * p.Food * .5f;
+        var c = s.Collectible; if (c.Tool is { } k) return Pack.Count(x => x.Itemstack.Collectible.Tool == k) > 1 ? 5 : 1e6f; if (Wanted(c)) return 300; if (Goods.Of(c) is >= Goods.Log and var g && (want[g] > 0 || g >= Goods.Clay)) return Math.Min(40, s.StackSize) * (g >= Goods.Clay ? 40 : 9); if (s.Block == Metal.Pan) return 400; if (s.Block is BlockWateringCan) return 1e5f; if (c is ItemTreeSeed) return 14; if (c.NutritionProps == null && Fields.Of(c) is { } p) return Math.Min(12, s.StackSize) * p.Food * .5f;
         return FoodIn(s) * Trust(c.Code.ToString()) + RawIn(s) * .7f + Math.Min(2000, FuelIn(s)) * .15f + (c.Code.Path == "stick" ? Math.Min(24, s.StackSize) * 12 : 0) + (Craft.Straw(c.Code.Path) ? Math.Min(24, s.StackSize) * 10 : 0);
     }
     bool Wanted(CollectibleObject stone) => Tools.All.Any(m => m.Stone == stone && !Pack.Any(s => s.Itemstack.Collectible.Tool == m.Kind));
@@ -189,6 +189,7 @@ public partial class AiTaskLive : AiTaskBase
             if (v <= bw || Out() || Around.Now(p, held, out _).Work <= 0) continue;
             bw = v; near = p; gives = Around.Now(p, held, out _);
         }
+        if (place != null) Tend(ref best, here, place, foodWorth, seen);
         // what is under their feet comes before what is over the hill
         if (place != null) Forage(ref best, place, here, foodWorth, Good(gives) > 0 ? bw : 0, dark);
         // ---- animals: the meat on one against the walk, the throws it takes to bring it down and the time to find the spear again

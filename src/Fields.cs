@@ -107,6 +107,8 @@ public class Fields(ICoreServerAPI api)
     }
     /// <summary>What is still to come of something in the ground, and whether that is grain.</summary>
     public float Feeds(Block b) => b is BlockCrop c ? (all ??= Find()).Values.FirstOrDefault(p => p.Sets is BlockCrop k && k.Variant["type"] == c.Variant["type"])?.Food ?? 0 : b.HasBehavior<BlockBehaviorFruitingBush>() ? 200 : 0;
+    /// <summary>How much of its whole growth this many days are.</summary>
+    public float Share(Block b, float days) => b is BlockCrop c && All.Values.FirstOrDefault(p => p.Sets is BlockCrop k && k.Variant["type"] == c.Variant["type"]) is { } plant ? Math.Min(1, days / Math.Max(1, plant.Days)) : 0;
     public bool Grain(Block b) => (all ??= Find()).Any(p => p.Value.Sets is BlockCrop k && k.Variant["type"] == b.Variant["type"] && p.Key.NutritionProps?.FoodCategory == EnumFoodCategory.Grain);
     /// <summary>How many days until the first of the crops about here can be eaten. Null if nothing is growing.</summary>
     public float? Soonest(BlockPos at, int range)

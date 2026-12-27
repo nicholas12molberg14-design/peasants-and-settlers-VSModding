@@ -76,6 +76,8 @@ public class Surroundings(ICoreServerAPI api, Tools tools, Fields fields)
         for (int x = 0; x < Patch; x++) for (int z = 0; z < Patch; z++)
         {
             p.Set(cx * Patch + x, 0, cz * Patch + z); int top = ba.GetTerrainMapheightAt(p);
+            // where somebody can dip a can without getting wet
+            p.Y = top + 1; if (ba.GetBlock(p, BlockLayersAccess.Fluid).LiquidCode == "water" && s.Lodes.All(l => l.good != Goods.Water) && BlockFacing.HORIZONTALS.Any(f => ba.GetBlock(p.AddCopy(f)).SideSolid[BlockFacing.UP.Index])) s.Lodes.Add((p.Copy(), Goods.Water));
             for (int y = top - 1; y <= top + 4; y++)
             {
                 p.Y = y; var b = ba.GetBlock(p); if (b.Id == 0) continue; if (b is not BlockReeds && ba.GetBlock(p, BlockLayersAccess.Fluid).IsLiquid()) continue; // nobody dives for it

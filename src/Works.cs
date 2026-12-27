@@ -14,7 +14,7 @@ namespace Hearthfolk;
 /// <summary>The plain stuff that building takes, told by what a thing is. Everyone carries it, nobody owns a recipe.</summary>
 public static class Goods
 {
-    public const int Stick = 0, Straw = 1, Log = 2, Earth = 3, Stone = 4, Clay = 5, Ore = 6, Kinds = 7; public static readonly string[] Names = ["sticks", "straw", "wood", "earth", "stone", "clay", "ore"];
+    public const int Stick = 0, Straw = 1, Log = 2, Earth = 3, Stone = 4, Clay = 5, Ore = 6, Kinds = 7, /* a shore, which is not carried */ Water = 7; public static readonly string[] Names = ["sticks", "straw", "wood", "earth", "stone", "clay", "ore"];
     public static int Of(CollectibleObject c)
     {
         string p = c.Code.Path; if (p == "stick") return Stick; if (Craft.Straw(p)) return Straw; if (c is BlockLog) return Log; if (p.StartsWith("stone-")) return Stone;

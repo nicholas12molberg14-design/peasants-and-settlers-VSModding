@@ -67,6 +67,21 @@ public partial class AiTaskLive
     }
     bool Spare(Place p, BlockPos q) { var ba = world.BlockAccessor; return ba.GetBlock(q).Code.Path.StartsWith("soil") && Footing.Stand(q.UpCopy()) && !Fields.Ours(q.UpCopy()) && !p.Works.Any(w => w.Over(q.X, q.Z, 1)) && BlockFacing.HORIZONTALS.All(f => ba.GetBlock(q.AddCopy(f)).SideSolid[BlockFacing.UP.Index] || ba.GetBlock(q.AddCopy(f).Down()).SideSolid[BlockFacing.UP.Index]); }
 
+    /// <summary>Crops stand still in dry ground. Whoever has a can gives the driest of them what they need for the next two days, and walks to the nearest water when it is empty.</summary>
+    void Tend(ref Act? best, Vec3d here, Place place, float foodWorth, float seen)
+    {
+        const float Pour = 2, Dry = .35f; if (Pack.FirstOrDefault(s => s.Itemstack.Block is BlockWateringCan) is not { } slot) return; var can = (BlockWateringCan)slot.Itemstack.Block; float left = can.GetRemainingWateringSeconds(slot.Itemstack), all = 0, bv = 0; int thirsty = 0; BlockEntityFarmland? to = null; var ba = world.BlockAccessor;
+        foreach (var (pos, crop) in Fields.Growing)
+        {
+            if (crop is not BlockCrop || Fields.Ripe(crop) || pos.DistanceTo(place.Centre) > 45 || ba.GetBlockEntity(pos.DownCopy()) is not BlockEntityFarmland f || f.MoistureLevel > Dry) continue;
+            float v = Fields.Feeds(crop) * Fields.Share(crop, 2) * Math.Max(Future, .5f * foodWorth) * (1 - f.MoistureLevel); thirsty++; all += v; if (left < Pour || !Around.Free(f.Pos, entity.EntityId) || Hopeless(f.Pos)) continue;
+            v *= 6 * seen / (Walk(pos.ToVec3d()) + Pour + 1); if (v > bv) { bv = v; to = f; }
+        }
+        if (thirsty == 0) return; if (to != null) { Offer(ref best, new("watering", bv, to.Pos.ToVec3d().Add(.5, 1, .5), 2.4f, Pour, "gather", () => { to.WaterFarmland(Pour); can.SetRemainingWateringSeconds(slot.Itemstack, left - Pour); slot.MarkDirty(); world.PlaySoundAt(new AssetLocation("game:sounds/effect/watering"), entity, null, true, 12); }, to.Pos)); return; }
+        if (left >= Pour) return; BlockPos? well = null; double wd = 1e9; foreach (var l in place.Lodes) if (l.Value == Goods.Water && !Hopeless(l.Key) && l.Key.DistanceTo(here.AsBlockPos) is var d && d < wd) { wd = d; well = l.Key; }
+        float full = Math.Min(thirsty, can.CapacitySeconds / Pour); if (well != null) Offer(ref best, new("fetching water", all / thirsty * full * 6 * seen / (2 * Walk(well.ToVec3d()) * Round(well.ToVec3d()) + full * (Pour + 2)), well.ToVec3d().Add(.5, 0, .5), 3.2f, 2, "gather", () => { can.SetRemainingWateringSeconds(slot.Itemstack, can.CapacitySeconds); slot.MarkDirty(); world.PlaySoundAt(new AssetLocation("game:sounds/block/water"), entity, null, true, 16); }) { Search = 9000 });
+    }
+
     /// <summary>Putting food by, and going to it when there is nothing in hand.</summary>
     void Store(ref Act? best, Place place, float full, float food, float raw)
     {
