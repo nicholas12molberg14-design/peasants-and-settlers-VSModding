@@ -169,7 +169,7 @@ public class Places(ICoreServerAPI api, HearthfolkSystem sys)
     void Newcomers(Place p)
     {
         int n = p.People.Count; if (n == 0 || n >= 60 || Cal.HourOfDay is < 7 or > 15 || Cal.TotalDays - p.Came < 1.5) return; int beds = p.Houses.Where(h => h.Finished).Sum(h => h.Beds.Count);
-        float fed = p.People.Average(b => 1 - b.Lean), spare = p.Stock / (n * 900f), chance = .035f * Math.Max(0, fed * 2 - .7f) * (n < 10 ? 1 : .4f) + .05f * Math.Min(3, spare / 4) + .05f * Math.Max(0, beds - n) / 4f; chance *= Math.Max(.1f, 1 - p.Threat(Cal.TotalDays) * .05f); if (Rand.NextDouble() > chance) return;
+        float fed = p.People.Average(b => 1 - b.Lean), spare = p.Stock / (n * 900f), chance = .09f * Math.Max(0, fed * 2 - .7f) * (n < 10 ? 1 : .6f) + .1f * Math.Min(3, spare / 4) + .08f * Math.Max(0, beds - n) / 4f; chance *= Math.Max(.25f, 1 - p.Threat(Cal.TotalDays) * .04f); if (Rand.NextDouble() > chance) return;
         if (Walkers(p) is not { } from) return; int come = 1 + Rand.Next(Math.Min(3, 1 + (int)(spare / 3) + Math.Max(0, beds - n) / 2)); p.Came = Cal.TotalDays; p.Road ??= from; var new_ = sys.Arrive(from.ToVec3d(), come, from.dimension);
         foreach (var e in new_) if (e.GetBehavior<EntityBehaviorBody>() is { } b) { b.Hearth = p.Centre; b.Home = p.Centre; b.Fear = (float)Rand.NextDouble() * .4f; } Say($"{new_.Count} more set out for the place at {p.Centre.X}, {p.Centre.Y}, {p.Centre.Z} from {Far(p.Centre, from.ToVec3d()):0} blocks off (stored {p.Stock:0}, beds {beds} for {n})"); Arrived?.Invoke(new_);
     }
