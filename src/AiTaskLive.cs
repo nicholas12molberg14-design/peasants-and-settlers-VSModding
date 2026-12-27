@@ -121,7 +121,7 @@ public partial class AiTaskLive : AiTaskBase
         // in the water, under a bank they can't step up on
         if (baffled >= 2 && (entity.FeetInLiquid || entity.Swimming) && Footing.Ashore(here, entity.Pos.Dimension) is { } bank) { entity.Pos.SetPos(bank.ToVec3d().Add(.5, .01, .5)); entity.Pos.Motion.Set(0, 0, 0); baffled = 0; here = entity.Pos.XYZ; Ends["climbed ashore"] = Ends.GetValueOrDefault("climbed ashore") + 1; }
         // shut in: get to work on the way out
-        if (lost >= 4) { lost = 0; if (Place != null) { Footing.Maroon(here.AsBlockPos); shut = true; } }
+        if (lost >= 4) { lost = 0; if (Place != null && Footing.Maroon(here.AsBlockPos)) shut = true; }
         if (shut = (shut || baffled >= 4 || Places.Home(here.AsBlockPos) != null) && Footing.ShutIn(here.AsBlockPos))
         {
             if (Footing.Next(here.AsBlockPos, Soft, p => Around.Free(p, entity.EntityId)) is not var (work, earth, stand)) { if (Footing.Way(here.AsBlockPos) is { } on) Offer(ref best, new("finding a way down", 60, on.ToVec3d().Add(.5, 0, .5), .9f, .3f, "", null)); }

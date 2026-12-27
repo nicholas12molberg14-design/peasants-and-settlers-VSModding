@@ -59,15 +59,23 @@ public class Footing(ICoreAPI api)
         return all;
     }
     /// <summary>For somebody who has tried again and again to get anywhere from here and can't. From then on the way off is looked for as it is from the bottom of a hole.</summary>
-    public void Maroon(BlockPos me) { long now = api.World.ElapsedMilliseconds; if (Foot(me) is { } at && !maroon.Any(m => m.cells.Contains(at))) maroon.Add((now + 3000000, now + 40000, Flood(at, Isle, null, true))); }
+    public bool Maroon(BlockPos me)
+    {
+        long now = api.World.ElapsedMilliseconds; if (Foot(me) is not { } at) return false; if (maroon.Any(m => m.cells.Contains(at))) return true; var cells = Flood(at, Isle, null, true);
+        if (cells.Count >= Isle || Home?.Invoke(at) is { } home && home.Overlaps(cells)) return false; // that much ground, or their own village: whatever goes wrong there, it is not that they are cut off
+        maroon.Add((now + 3000000, now + 40000, cells)); return true;
+    }
     /// <summary>Where a way off turns out to be there after all, only too long and winding to be seen from up here: a spot some paces further along it.</summary>
     public BlockPos? Way(BlockPos me)
     {
-        if (plan is not { work.Count: 0 } p || goal == null || Foot(me) is not { } at || !maroon.Any(m => m.cells.Contains(at))) return null;
+        if (plan is not { work.Count: 0 } || goal == null || Foot(me) is not { } at || !maroon.Any(m => m.cells.Contains(at))) return null;
+        long now = api.World.ElapsedMilliseconds; ways.RemoveAll(w => w.until <= now || !w.to.Equals(goal)); foreach (var w in ways) if (w.way.IndexOf(at) is >= 0 and var i) return w.way.Count < 2 ? null : w.way[Math.Min(w.way.Count - 1, i + 8)]; // looked for once, and walked by everybody who needs it
         var from = new Dictionary<BlockPos, BlockPos> { [at] = at }; var open = new Queue<BlockPos>(); open.Enqueue(at);
         while (open.Count > 0 && from.Count < 20000 && !from.ContainsKey(goal)) { var c = open.Dequeue(); foreach (var n in Steps(c)) if (from.TryAdd(n, c)) open.Enqueue(n); }
-        if (!from.ContainsKey(goal)) { Looked += $", not reached among {from.Count}"; return null; } var way = new List<BlockPos>(); for (var c = goal; !c.Equals(at); c = from[c]) way.Add(c); return way.Count == 0 ? null : way[Math.Max(0, way.Count - 8)];
+        if (!from.ContainsKey(goal)) { Looked += $", not reached among {from.Count}"; ways.Add((now + 40000, goal, [at])); return null; }
+        var way = new List<BlockPos> { goal }; for (var c = goal; !c.Equals(at);) way.Insert(0, c = from[c]); ways.Add((now + 40000, goal, way)); return way.Count < 2 ? null : way[Math.Min(way.Count - 1, 8)];
     }
+    readonly List<(long until, BlockPos to, List<BlockPos> way)> ways = [];
     BlockPos? goal;
     /// <summary>All the ground round here that can be walked to and back again without a climb or a drop.</summary>
     public HashSet<BlockPos> Ground(BlockPos from, int far)
