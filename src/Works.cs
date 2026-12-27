@@ -87,6 +87,8 @@ public abstract class Work(Yard yard, string spec)
         foreach (var e in w.GetEntitiesAround(c.Pos.ToVec3d().Add(.5, 0, .5), 2, 2, e => e is EntityAgent && e.Alive)) if (cut.Touches(e.CollisionBox, (float)(e.Pos.X - c.Pos.X), (float)(e.Pos.Y - c.Pos.Y), (float)(e.Pos.Z - c.Pos.Z))) return false;
         cut.Place(w, c.Pos, c.Job == Job.Frame ? Unfinished : Name); Done(c); return true;
     }
+    /// <summary>What still holds it up, for the curious.</summary>
+    public string Lacking(int most) => string.Join("; ", Cells.Where(c => !c.Done).Take(most).Select(c => $"{c.Job} at {c.Pos.X - At.X},{c.Pos.Y - At.Y},{c.Pos.Z - At.Z}{(Held(c) ? "" : " unheld")}{(Stand(c, c.Pos.ToVec3d(), _ => false) == null ? " no footing" : "")} there: {Yard.Ba.GetBlock(c.Pos).Code.Path}"));
     void Done(Cell c) { c.Done = true; if (looked > 0) left--; Ever |= left == 0; if (left == 0) Again(); }
 
     /// <summary>Where to stand to work on it: the nearest footing within an arm and a ladder of the piece, and never shut in behind it.</summary>
@@ -94,7 +96,7 @@ public abstract class Work(Yard yard, string spec)
     {
         BlockPos? best = null; double bv = 1e9; for (int x = -3; x <= 3; x++) for (int z = -3; z <= 3; z++) for (int y = 1; y >= -7; y--)
         {
-            var p = c.Pos.AddCopy(x, y, z); if (x == 0 && z == 0 && c.Job != Job.Clear || !Yard.Sys.Footing.Stand(p)) continue; if (Inside(p) || hopeless(p)) break;
+            var p = c.Pos.AddCopy(x, y, z); if (x == 0 && z == 0 && c.Job != Job.Clear || !Yard.Sys.Footing.Stand(p)) continue; if (Inside(p) || hopeless(p)) break; if (this is not Pit && Yard.Ba.GetBlockEntity(p.DownCopy()) is BlockEntityMicroBlock) continue; // nobody gets up on a roof to thatch it
             double v = p.DistanceTo(me.AsBlockPos) + 2 * Math.Sqrt(x * x + z * z) + (y < -5 ? 8 : 0) + (x == 0 && z == 0 ? 3 : 0); if (v < bv) { bv = v; best = p; } break;
         }
         return best;
