@@ -100,10 +100,10 @@ public partial class AiTaskLive
     /// <summary>Putting food by, and going to it when there is nothing in hand.</summary>
     void Store(ref Act? best, Place place, float full, float food, float raw)
     {
-        float over = food + .8f * raw - .5f * EntityBehaviorBody.Daily - 1500 * Math.Max(0, .8f - full); if (over > 150) foreach (var h in place.Stores)
+        float over = food + .8f * raw - .5f * EntityBehaviorBody.Daily - 1500 * Math.Max(0, .8f - full); if (over > 150)
         {
-            var goods = Pack.Where(s => FoodIn(s.Itemstack) + RawIn(s.Itemstack) > 0 && Places.Boxes(place).Any(b => Slot(b, s.Itemstack) != null)).ToList(); if (goods.Count == 0) break; if (Hopeless(h.Step)) continue; var at = h.Step.ToVec3d().Add(.5, 0, .5); float dry = Math.Max(.2f, 1 - place.Stock / Places.Wish(place));
-            Offer(ref best, new("putting food by", Math.Min(over, 2000) * .025f * dry / (Walk(at) + 3) * 6, at, 1.2f, 3, "work", () => PutBy(h, over))); break;
+            var goods = Pack.Where(s => FoodIn(s.Itemstack) + RawIn(s.Itemstack) > 0).ToList(); float dry = Math.Max(.2f, 1 - place.Stock / Places.Wish(place));
+            foreach (var h in place.Stores) if (!Hopeless(h.Step) && Insides(h).Any(b => goods.Any(s => Slot(b, s.Itemstack) != null))) { var at = h.Step.ToVec3d().Add(.5, 0, .5); Offer(ref best, new("putting food by", Math.Min(over, 2000) * .025f * dry / (Walk(at) + 3) * 6, at, 1.2f, 3, "work", () => PutBy(h, over))); }
         }
         if (full < .7f && food < 200 && place.Stock > 100) foreach (var h in place.Stores.OrderBy(h => h.Step.DistanceTo(entity.Pos.AsBlockPos) + Soonest(h) / 2 /* half an hour's rot is worth a step */))
         {
@@ -119,7 +119,7 @@ public partial class AiTaskLive
         var bag = entity.GetBehavior<EntityBehaviorPack>(); if (bag == null) return;
         // a basket on the back carries three more bundles, as it does for a player
         int tops = Has(Goods.Reed); if (bag.Worn < EntityBehaviorPack.Most && (bag.Worn == 0 || !place.Works.Any(w => w is Baskets && !w.Ever))) { want[Goods.Reed] = Math.Max(want[Goods.Reed], 4.5f / (1 + bag.Worn)); if (tops >= EntityBehaviorPack.Tops) Offer(ref best, new("weaving a basket", 26f / (1 + bag.Worn), entity.Pos.XYZ, 99, 14, "work", () => { if (Has(Goods.Reed) < EntityBehaviorPack.Tops) return; int need = EntityBehaviorPack.Tops; foreach (var s in Pack.Where(s => Goods.Of(s.Itemstack.Collectible) == Goods.Reed).ToList()) { int k = Math.Min(need, s.StackSize); s.TakeOut(k); s.MarkDirty(); if ((need -= k) <= 0) break; } bag.Worn++; body.Practise("weaving"); })); }
-        var near = place.Stores.Where(h => h.Way == null && !Hopeless(h.Step)).OrderBy(h => h.Step.DistanceTo(entity.Pos.AsBlockPos)).FirstOrDefault(); if (near == null) return; var at = near.Step.ToVec3d().Add(.5, 0, .5); IEnumerable<BlockEntityContainer> Of_(Work h) => h.Boxes.Select(b => world.BlockAccessor.GetBlockEntity(b)).OfType<BlockEntityContainer>();
+        var near = place.Stores.Where(h => h.Way == null && !Hopeless(h.Step)).OrderBy(h => h.Step.DistanceTo(entity.Pos.AsBlockPos)).FirstOrDefault(); if (near == null) return; var at = near.Step.ToVec3d().Add(.5, 0, .5); IEnumerable<BlockEntityContainer> Of_(Work h) => Insides(h);
         for (int k = 0; k < Goods.Kinds; k++) if (want[k] > 0 && place.Stuff[k] > 3 && k != Goods.Earth)
         {
             int good = k, many = Math.Min(48, place.Stuff[k]); Offer(ref best, new("fetching " + Goods.Names[k], want[k] * many * 6 / (2 * Walk(at) + 20), at, 1.2f, 2, "gather", () =>
@@ -130,10 +130,11 @@ public partial class AiTaskLive
         if (bag.Free > 1) return; var spare = Pack.Where(s => Goods.Of(s.Itemstack.Collectible) is >= 0 and var g && want[g] <= .5f).ToList(); if (spare.Count == 0 || !spare.Any(s => Of_(near).Any(b => Slot(b, s.Itemstack) != null))) return;
         Offer(ref best, new("putting things by", 60f / (Walk(at) + 6), at, 1.2f, 3, "work", () => { foreach (var s in spare) foreach (var b in Of_(near)) { if (s.Empty) break; if (Slot(b, s.Itemstack) is not { } to) continue; s.TryPutInto(world, to, s.StackSize); s.MarkDirty(); to.MarkDirty(); b.MarkDirty(true); } place.Counted = -99999999; }));
     }
+    IEnumerable<BlockEntityContainer> Insides(Work h) => h.Boxes.Select(b => world.BlockAccessor.GetBlockEntity(b)).OfType<BlockEntityContainer>();
     /// <summary>Whoever has the lid off throws out what has rotted.</summary>
-    void Turn(Work h) { foreach (var b in h.Boxes.Select(b => world.BlockAccessor.GetBlockEntity(b)).OfType<BlockEntityContainer>()) foreach (var s in b.Inventory) if (s.Itemstack is { StackSize: <= 0 }) s.Itemstack = null; else if (Surroundings.Rotten(s)) { world.SpawnItemEntity(s.TakeOutWhole(), entity.Pos.XYZ); s.MarkDirty(); b.MarkDirty(true); } }
+    void Turn(Work h) { foreach (var b in Insides(h)) foreach (var s in b.Inventory) if (s.Itemstack is { StackSize: <= 0 }) s.Itemstack = null; else if (Surroundings.Rotten(s)) { world.SpawnItemEntity(s.TakeOutWhole(), entity.Pos.XYZ); s.MarkDirty(); b.MarkDirty(true); } }
     /// <summary>How many hours until something in there goes off.</summary>
-    float Soonest(Work h) => h.Boxes.Select(b => world.BlockAccessor.GetBlockEntity(b)).OfType<BlockEntityContainer>().SelectMany(b => b.Inventory.Where(Edible)).Select(s => Math.Min(400, Surroundings.Left(world, s))).DefaultIfEmpty(400).Min();
+    float Soonest(Work h) => Insides(h).SelectMany(b => b.Inventory.Where(Edible)).Select(s => Math.Min(400, Surroundings.Left(world, s))).DefaultIfEmpty(400).Min();
     bool Edible(ItemSlot s) => !s.Empty && s.StackSize > 0 && (FoodIn(s.Itemstack) > 0 && body.Knows(s.Itemstack.Collectible.Code.ToString()) >= 0 || RawIn(s.Itemstack) > 0);
     static ItemSlot? Slot(BlockEntityContainer b, ItemStack s)
     {
@@ -149,7 +150,7 @@ public partial class AiTaskLive
     }
     void PutBy(Work h, float over)
     {
-        OpenDoor(h); Turn(h); foreach (var s in Pack.Where(s => FoodIn(s.Itemstack) + RawIn(s.Itemstack) > 0).OrderByDescending(s => RawIn(s.Itemstack)).ToList()) foreach (var b in h.Boxes.Select(b => world.BlockAccessor.GetBlockEntity(b)).OfType<BlockEntityContainer>())
+        OpenDoor(h); Turn(h); foreach (var s in Pack.Where(s => FoodIn(s.Itemstack) + RawIn(s.Itemstack) > 0).OrderByDescending(s => RawIn(s.Itemstack)).ToList()) foreach (var b in Insides(h))
         {
             if (s.Empty || over <= 0) break; if (Slot(b, s.Itemstack) is not { } to) continue; float each = Math.Max(1, (FoodIn(s.Itemstack) + RawIn(s.Itemstack)) / s.StackSize); int n = Math.Min(s.StackSize, (int)Math.Ceiling(over / each)); var op = new ItemStackMoveOperation(world, EnumMouseButton.Left, 0, EnumMergePriority.DirectMerge, n); n = s.TryPutInto(to, ref op); over -= n * each; s.MarkDirty(); to.MarkDirty(); b.MarkDirty(true);
         }
@@ -157,7 +158,7 @@ public partial class AiTaskLive
     }
     void FetchFood(Work h)
     {
-        OpenDoor(h); Turn(h); float need = 1000; foreach (var (b, s) in h.Boxes.Select(b => world.BlockAccessor.GetBlockEntity(b)).OfType<BlockEntityContainer>().SelectMany(b => b.Inventory.Where(Edible).Select(s => (b, s))).OrderBy(x => Surroundings.Left(world, x.s)).ToList()) // whichever jar it is in
+        OpenDoor(h); Turn(h); float need = 1000; foreach (var (b, s) in Insides(h).SelectMany(b => b.Inventory.Where(Edible).Select(s => (b, s))).OrderBy(x => Surroundings.Left(world, x.s)).ToList()) // whichever jar it is in
         {
             if (need <= 0) return; float each = Math.Max(1, (FoodIn(s.Itemstack) + RawIn(s.Itemstack)) / s.StackSize); var got = s.TakeOut(Math.Min(s.StackSize, (int)Math.Ceiling(need / each))); need -= got.StackSize * each; entity.TryGiveItemStack(got); if (got.StackSize > 0) /* hands full: the rest goes back where it was */ { if (s.Empty) s.Itemstack = got; else s.Itemstack.StackSize += got.StackSize; need = 0; } s.MarkDirty(); b.MarkDirty(true);
         }
