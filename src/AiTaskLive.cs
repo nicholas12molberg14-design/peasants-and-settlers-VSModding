@@ -62,7 +62,7 @@ public partial class AiTaskLive : AiTaskBase
 
     /// <summary>What could hurt them, judged by whether it bites and not by its name.</summary>
     static bool Bites(Entity e) => e.Alive && !e.HasBehavior<EntityBehaviorBody>() && e is not EntityPlayer && e.GetBehavior<EntityBehaviorTaskAI>()?.TaskManager.AllTasks.Any(t => t is AiTaskMeleeAttack or AiTaskMeleeAttackR) == true;
-    Entity[] dangers = []; int baffled; bool shut; // shut in, and at work on the way out: that isn't forgotten over a meal
+    Entity[] dangers = []; int baffled; bool shut; float alight; // shut in, and at work on the way out: that isn't forgotten over a meal
     bool Beyond(BlockPos at) => Place is { } p && Places.Beyond(p, at, entity.Pos.AsBlockPos);
     void Offer(ref Act? best, Act a) { if (a.Reach < 50 && a.Name != "fighting") foreach (var d in dangers) { double q = d.Pos.DistanceTo(a.At); if (q < 18) a.Worth *= (float)(.05 + .95 * q * q / 324); } if (a.Reach < 50 && a.Name is not ("fighting" or Refuge_)) a.Worth /= 1 + Scars(a.At); if (a.Worth <= .01f || (a.Reach < 50 && Hopeless(a.At.AsBlockPos)) || a.Reach < 50 && a.Prey == null && a.Name != "fighting" && (best == null || a.Worth > best.Worth) && Beyond(a.At.AsBlockPos)) return; if (best == null || a.Worth > best.Worth) best = a; }
     /// <summary>How much longer the way is than it looks, for the open water they can see lying across it.</summary>
@@ -412,12 +412,14 @@ public partial class AiTaskLive : AiTaskBase
         double half = entity.CollisionBox.XSize / 2 + .03; var ba = world.BlockAccessor; var o = entity.Pos.AsBlockPos; for (int i = 0; i < 9; i++)
         {
             var p = o.AddCopy(i % 3 - 1, 0, i / 3 - 1); double x = entity.Pos.X - p.X - .5, z = entity.Pos.Z - p.Z - .5; if (Math.Abs(x) > .5 + half || Math.Abs(z) > .5 + half || !Headroom.Burns(ba.GetBlock(p))) continue;
-            var way = BlockFacing.HORIZONTALS.Where(f => Standable(ba, p.AddCopy(f))).OrderByDescending(f => f.Normalf.X * x + f.Normalf.Z * z).FirstOrDefault(); if (way != null) { double push = Math.Abs(x) < .5 && Math.Abs(z) < .5 ? .11 : .05; entity.Pos.Motion.Add(way.Normalf.X * push, 0, way.Normalf.Z * push); }
+            // on across if where they are going lies beyond it, and otherwise back the way they came. Halfway is the one place not to be
+            double tx = act!.At.X - p.X - .5, tz = act.At.Z - p.Z - .5, far = Math.Sqrt(tx * tx + tz * tz); bool over = !there && act.Reach < 50 && far > 1.3; var on = over ? new Vec3d(tx / far, 0, tz / far) : new Vec3d();
+            var way = BlockFacing.HORIZONTALS.Where(f => Standable(ba, p.AddCopy(f))).OrderByDescending(f => f.Normalf.X * (x + on.X) + f.Normalf.Z * (z + on.Z)).FirstOrDefault(); if (way != null) { double push = over || Math.Abs(x) < .5 && Math.Abs(z) < .5 ? .11 : .05; entity.Pos.Motion.Add(way.Normalf.X * push, 0, way.Normalf.Z * push); }
         }
     }
     public override bool ContinueExecute(float dt)
     {
-        clock += dt; if (act == null) return false; Scorched(); FirstStep(); if ((wary += dt) > .6f) { wary = 0; if (act.Name is not ("fighting" or Refuge_) && !body.Asleep && Refuge() is { } safe && safe.DistanceTo(entity.Pos.XYZ) > 5) { End("broken off"); return false; } if (act.Name != "fighting" && body.Doing != "sleeping" && world.GetEntitiesAround(entity.Pos.XYZ, 16, 8, Bites).Length > 0 && Bold() && world.GetEntitiesAround(entity.Pos.XYZ, 16, 8, Bites).Any(e => e.Code.Path.StartsWith("drifter") || Hunts(e))) { End("broken off to fight"); return false; } }
+        clock += dt; if (act == null) return false; Scorched(); if (!entity.IsOnFire) alight = 0; else if ((alight += dt) > 1.2f) { alight = 0; entity.IsOnFire = false; } /* slapped out */ FirstStep(); if ((wary += dt) > .6f) { wary = 0; if (act.Name is not ("fighting" or Refuge_) && !body.Asleep && Refuge() is { } safe && safe.DistanceTo(entity.Pos.XYZ) > 5) { End("broken off"); return false; } if (act.Name != "fighting" && body.Doing != "sleeping" && world.GetEntitiesAround(entity.Pos.XYZ, 16, 8, Bites).Length > 0 && Bold() && world.GetEntitiesAround(entity.Pos.XYZ, 16, 8, Bites).Any(e => e.Code.Path.StartsWith("drifter") || Hunts(e))) { End("broken off to fight"); return false; } }
         if (!there && act.Prey is { } prey)
         {
             var now = prey.Pos.XYZ; if (!prey.Alive || prey.FeetInLiquid || now.DistanceTo(entity.Pos.XYZ) > 40) { End(prey.Alive ? "got away" : "somebody was quicker"); return false; }

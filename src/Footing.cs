@@ -22,7 +22,8 @@ public class Footing(ICoreAPI api)
     bool Open(BlockPos p) => Ba.GetBlock(p, BlockLayersAccess.Fluid).Id == 0 && !Boxed(Ba.GetBlock(p).GetCollisionBoxes(Ba, p), .2f);
     bool Floor(BlockPos p) { if (Ba.GetBlock(p, BlockLayersAccess.Fluid).IsLiquid()) return true; var b = Ba.GetBlock(p).GetCollisionBoxes(Ba, p); return Boxed(b, .2f) && !Boxed(b, 1.05f); }
     /// <summary>Somewhere to stand, or water to swim on.</summary>
-    public bool Stand(BlockPos p) => !Headroom.Burns(Ba.GetBlock(p)) && Open(p) && Open(p.UpCopy()) && Floor(p.DownCopy());
+    public bool Stand(BlockPos p) => !Headroom.Burns(Ba.GetBlock(p)) && Room(p);
+    bool Room(BlockPos p) => Open(p) && Open(p.UpCopy()) && Floor(p.DownCopy());
 
     /// <summary>Bare rock, which wedges and a hammer get through in the end. It takes as long as it does in the stone pit.</summary>
     public bool Rock(BlockPos p) => Ba.GetBlock(p) is { BlockMaterial: EnumBlockMaterial.Stone, EntityClass: null } b && b.Code.Path.StartsWith("rock-") | b.Code.Path.StartsWith("crackedrock-") && !(api.World.Claims.Get(p)?.Length > 0);
@@ -30,7 +31,7 @@ public class Footing(ICoreAPI api)
     {
         bool head = Open(c.UpCopy(2)); foreach (var f in BlockFacing.HORIZONTALS)
         {
-            var n = c.AddCopy(f); if (head && Stand(n.UpCopy())) { yield return n.UpCopy(); continue; }
+            var n = c.AddCopy(f); if (head && Room(n.UpCopy())) { yield return n.UpCopy(); continue; }
             if (!Open(n) || !Open(n.UpCopy())) continue; for (int k = 0; k <= Drop; k++, n = n.DownCopy()) { if (!Open(n)) break; if (Floor(n.DownCopy())) { yield return n; break; } }
         }
     }
@@ -53,7 +54,7 @@ public class Footing(ICoreAPI api)
         var all = new HashSet<BlockPos>(); if (Foot(from) is not { } at) return all; all.Add(at); var open = new Queue<BlockPos>(); open.Enqueue(at); while (open.Count > 0 && all.Count < 9000) { var c = open.Dequeue(); foreach (var n in Steps(c)) if (n.Y >= c.Y - 1 && Math.Abs(n.X - from.X) <= far && Math.Abs(n.Z - from.Z) <= far && Ba.GetBlock(n.DownCopy(), BlockLayersAccess.Fluid).Id == 0 && all.Add(n)) open.Enqueue(n); } return all;
     }
     /// <summary>The spot somebody is standing on, which on a slab or a field is inside the block.</summary>
-    BlockPos? Spot(BlockPos p) { for (int y = 1; y >= -2; y--) if (Stand(p.UpCopy(y))) return p.UpCopy(y); return null; }
+    BlockPos? Spot(BlockPos p) { for (int y = 1; y >= -2; y--) if (Room(p.UpCopy(y))) return p.UpCopy(y); return null; }
     /// <summary>The same for somebody who may be on the edge of a block, over the one beside it.</summary>
     BlockPos? Foot(BlockPos p) => Spot(p) ?? BlockFacing.HORIZONTALS.Select(f => Spot(p.AddCopy(f))).FirstOrDefault(q => q != null);
 
@@ -102,7 +103,7 @@ public class Footing(ICoreAPI api)
         var best = cells.ToDictionary(c => c, _ => 0f); var from = new Dictionary<BlockPos, (BlockPos c, List<Piece> work)>(); var open = new PriorityQueue<BlockPos, float>(); foreach (var c in cells) open.Enqueue(c, 0); BlockPos? goal = null; var done = new HashSet<BlockPos>();
         while (goal == null && open.Count > 0 && done.Count < 20000)
         {
-            var c = open.Dequeue(); if (!done.Add(c)) continue; if (!cells.Contains(c) && Stand(c) && Pocket(c) == null) { goal = c; break; }
+            var c = open.Dequeue(); if (!done.Add(c)) continue; if (!cells.Contains(c) && Room(c) && Pocket(c) == null) { goal = c; break; }
             foreach (var f in BlockFacing.HORIZONTALS) for (int y = c.Y + 1; y >= c.Y - Leap; y--)
             {
                 var n = c.AddCopy(f); n.Y = y; var work = new List<Piece>(); int k = 0, top = Math.Max(y, c.Y) + 1; bool shut = false; if (Math.Abs(n.X - at.X) > 14 || Math.Abs(n.Z - at.Z) > 14) break;

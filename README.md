@@ -43,7 +43,7 @@ Nobody follows a schedule. Whenever someone is free they compare everything in r
 | `src/Smithy.cs`, `src/AiTaskLive.Smithy.cs` | What stands in a smithy and what can be done with it; looking for clay and ore, panning, charcoal and casting |
 | `src/House.cs` | The one shape that huts, granaries, silos and halls all are |
 | `src/AiTaskLive.Village.cs` | Working on what was settled, storing food, talking, standing guard, planting trees |
-| `src/Woodcraft.cs` | Being noticed later and seeing sooner, learned among trees, and three corrections to the game's way finding: headroom on a step, tilled hillsides, and open flame |
+| `src/Woodcraft.cs` | Being noticed later and seeing sooner, learned among trees, and three corrections to the game's way finding: headroom on a step, tilled hillsides, and fire, which is stepped across only when there is no way round |
 | `src/EntityBehaviorPack.cs` | What a person can carry |
 | `src/Game.cs` | Animals as food: what is on them, how near they let people come, and throwing |
 | `src/Carving.cs` | The crafts, and the carving they fill in |
