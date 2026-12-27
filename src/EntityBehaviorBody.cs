@@ -16,7 +16,9 @@ public class EntityBehaviorBody(Entity entity) : EntityBehavior(entity)
     public const string Code = HearthfolkSystem.Id + ".body";
     ITreeAttribute T => entity.WatchedAttributes.GetOrAddTreeAttribute(HearthfolkSystem.Id); float acc; double last = -1;
     public float Warmth { get => T.GetFloat("warmth", .8f); set => T.SetFloat("warmth", GameMath.Clamp(value, 0, 1)); }
-    public float Tired { get => T.GetFloat("tired", .3f); set => T.SetFloat("tired", GameMath.Clamp(value, 0, 1)); }
+    /// <summary>Somebody nobody has watched until now got up at six like everybody else.</summary>
+    float Up => (float)Math.Min(.9, (entity.World.Calendar.HourOfDay + 18) % 24 / 17);
+    public float Tired { get => T.HasAttribute("tired") ? T.GetFloat("tired") : Up; set => T.SetFloat("tired", GameMath.Clamp(value, 0, 1)); }
     public string Doing { get => T.GetString("doing", ""); set { if (value != Doing) { T.SetString("doing", value); entity.WatchedAttributes.MarkPathDirty(HearthfolkSystem.Id); } } }
     /// <summary>The fire this person last fed, lit or warmed at. It is where they drift back to, and so where a place begins.</summary>
     public BlockPos? Hearth { get => T.GetBlockPos("hearth"); set { if (value != null) T.SetBlockPos("hearth", value); } }

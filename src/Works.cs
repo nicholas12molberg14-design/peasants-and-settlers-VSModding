@@ -32,7 +32,7 @@ public readonly record struct Bill(int Stick = 0, int Straw = 0, int Log = 0, in
 }
 /// <summary>Clear: something is in the way. Fill: the ground is too low. Frame, Cover: poles and weave, then thatch and daub. Lay: stone, in one go. Put: a thing with a use, such as a chest or a door.</summary>
 public enum Job : byte { Clear, Fill, Frame, Lay, Cover, Put }
-public class Cell(BlockPos pos, Job job, Bill bill, float seconds) { public readonly BlockPos Pos = pos; public readonly Job Job = job; public readonly Bill Bill = bill; public readonly float Seconds = seconds; public bool Done; public Block? Sets; public string? Type; public float Turn; }
+public class Cell(BlockPos pos, Job job, Bill bill, float seconds) { public readonly BlockPos Pos = pos; public readonly Job Job = job; public Bill Bill = bill; /* the least worth sitting down to, where it need not be done in one go */ public int Sitting; public readonly float Seconds = seconds; public bool Done; public Block? Sets; public string? Type; public float Turn; }
 
 /// <summary>Something the people here have settled on making: where it stands and what is still to be done to it. What is done is read from the world, so whatever knocks a piece out makes work again.</summary>
 public abstract class Work(Yard yard, string spec)
@@ -143,7 +143,7 @@ public class Baskets : Work
     public Baskets(Yard yard, string spec) : base(yard, spec)
     {
         var a = spec.Split(' '); int I(int i) => int.Parse(a[i]); Use = "baskets"; Name = "Baskets"; At = new BlockPos(I(1), I(2), I(3), I(4)); int turn = I(5), n = I(6); Radius = n / 2f + 1; Step = At.AddCopy((turn & 1) == 0 ? 0 : 1, 0, (turn & 1) == 0 ? 1 : 0);
-        for (int i = 0; i < n; i++) { int k = (i + 1) / 2 * (i % 2 == 0 ? 1 : -1); var p = At.AddCopy((turn & 1) == 0 ? k : 0, 0, (turn & 1) == 0 ? 0 : k); Boxes.Add(p); Cells.Add(new(p, Job.Put, new(Reed: Tops), 12) { Sets = yard.Find("stationarybasket-east"), Type = "reed", Turn = turn * -GameMath.PIHALF }); }
+        for (int i = 0; i < n; i++) { int k = (i + 1) / 2 * (i % 2 == 0 ? 1 : -1); var p = At.AddCopy((turn & 1) == 0 ? k : 0, 0, (turn & 1) == 0 ? 0 : k); Boxes.Add(p); Cells.Add(new(p, Job.Put, new(Reed: Tops), 12) { Sets = yard.Find("stationarybasket-east"), Type = "reed", Turn = turn * -GameMath.PIHALF, Sitting = 6 }); }
     }
     public override Carving? Cut(BlockPos p, bool covered) => null;
     public override bool Over(int x, int z, int spare) => Boxes.Any(b => Math.Abs(b.X - x) <= spare && Math.Abs(b.Z - z) <= spare) || Step.X == x && Step.Z == z;

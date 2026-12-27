@@ -27,10 +27,10 @@ public partial class AiTaskLive
         var have = new int[Goods.Kinds]; for (int k = 0; k < have.Length; k++) have[k] = Has(k); bool splits = Held.Any(t => t.Tool == EnumTool.Axe); int spare = splits ? have[Goods.Log] : 0; float fed = entity.GetBehavior<EntityBehaviorHunger>() is { } h ? h.Saturation / h.MaxSaturation : 1, heart = GameMath.Clamp(.1f + fed * 2.2f, .1f, 1); have[Goods.Stick] += Poles * spare;
         foreach (var w in place.Works.ToList())
         {
-            if (w.Finished) continue; Cell? can = null; double cd = 1e9; float all = 26 * heart * (1 - (w.Use switch { "baskets" => .3f, "hut" => .85f, _ => .95f }) * place.Short) * (w is Baskets ? 5 : 1 /* a basket is a dozen poles' worth of work in one piece */) * w.Worth * (w.Ever ? .5f : 1); int short_ = 0;
+            if (w.Finished) continue; Cell? can = null; double cd = 1e9; float all = 26 * heart * (1 - (w.Use switch { "baskets" => .3f, "hut" => .9f, _ => .95f }) * place.Short) * (w is Baskets ? 5 : 1 /* a basket is a dozen poles' worth of work in one piece */) * w.Worth * (w.Ever ? .5f : 1); int short_ = 0;
             foreach (var c in w.Ready(16 + place.People.Count, here))
             {
-                if (!Around.Free(c.Pos, entity.EntityId) || Hopeless(c.Pos)) continue; bool pays = true; if (c.Job == Job.Clear && !Breaks(world.BlockAccessor.GetBlock(c.Pos))) { place.Rock(); continue; } for (int k = 0; k < have.Length; k++) if (c.Bill[k] > have[k]) pays = false;
+                if (!Around.Free(c.Pos, entity.EntityId) || Hopeless(c.Pos)) continue; bool pays = true; if (c.Job == Job.Clear && !Breaks(world.BlockAccessor.GetBlock(c.Pos))) { place.Rock(); continue; } for (int k = 0; k < have.Length; k++) if ((c.Sitting > 0 ? Math.Min(c.Bill[k], c.Sitting) : c.Bill[k]) > have[k]) pays = false;
                 if (pays) { double d = c.Pos.DistanceTo(here.AsBlockPos) * (1 + .02 * c.Seconds); if (d < cd) { cd = d; can = c; } }
                 // bring enough for a few pieces at once, but nobody carries a whole house
                 if (short_ < 5) { short_++; for (int k = 0; k < have.Length; k++) if (c.Bill[k] > 0 && have[k] < Math.Min(60, 5 * c.Bill[k])) want[k] = Math.Max(want[k], all / c.Bill.Sum * (pays ? .45f : .8f) / (1 + .12f * have[k] / c.Bill[k])); }
@@ -51,7 +51,10 @@ public partial class AiTaskLive
     static string Craft_(Job j) => j switch { Job.Lay => "masonry", Job.Clear or Job.Fill => "digging", _ => "building" };
     void Labour(Work w, Cell c)
     {
-        bool rock = c.Job == Job.Clear && world.BlockAccessor.GetBlock(c.Pos) is { BlockMaterial: EnumBlockMaterial.Stone, RequiredMiningTier: > 0 }; if (rock && !Breaks(world.BlockAccessor.GetBlock(c.Pos))) return; if (!w.Do(c, entity)) { if (!c.Done) Give(); return; } if (rock) { Wear(Pickaxe); body.Practise("quarrying"); }
+        bool rock = c.Job == Job.Clear && world.BlockAccessor.GetBlock(c.Pos) is { BlockMaterial: EnumBlockMaterial.Stone, RequiredMiningTier: > 0 }; if (rock && !Breaks(world.BlockAccessor.GetBlock(c.Pos))) return;
+        // some things several people can work at in turn, each with what they brought
+        if (c.Sitting > 0 && Has(Goods.Reed) is > 0 and var some && some < c.Bill.Reed) { foreach (var s in Pack.Where(s => Goods.Of(s.Itemstack.Collectible) == Goods.Reed).ToList()) { s.TakeOutWhole(); s.MarkDirty(); } c.Bill = new(Reed: c.Bill.Reed - some); body.Practise("weaving"); return; }
+         if (!w.Do(c, entity)) { if (!c.Done) Give(); return; } if (rock) { Wear(Pickaxe); body.Practise("quarrying"); }
         for (int k = 0; k < Goods.Kinds; k++) { int need = c.Bill[k]; foreach (var s in Pack.Where(s => Goods.Of(s.Itemstack.Collectible) == k).ToList()) { if (need <= 0) break; int n = Math.Min(need, s.StackSize); s.TakeOut(n); s.MarkDirty(); need -= n; } if (k == Goods.Stick && need > 0) foreach (var s in Pack.Where(s => Goods.Of(s.Itemstack.Collectible) == Goods.Log).ToList()) while (need > 0 && !s.Empty) { s.TakeOut(1); s.MarkDirty(); need -= Poles; if (need < 0 && world.GetItem(new AssetLocation("game:stick")) is { } stick) { var left = new ItemStack(stick, -need); if (!entity.TryGiveItemStack(left) || left.StackSize > 0) world.SpawnItemEntity(left, entity.Pos.XYZ); } } }
         if (c.Job == Job.Clear) Sweep(c.Pos.ToVec3d().Add(.5, .5, .5)); body.Practise(Craft_(c.Job)); if (w.Finished) HearthfolkSystem.Of(world)!.Mod.Logger.Notification("{0} at {1} is finished", w.Name, w.At);
     }

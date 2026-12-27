@@ -56,7 +56,7 @@ public class Places(ICoreServerAPI api, HearthfolkSystem sys)
         // three round one fire is the beginning of somewhere
         foreach (var g in folk.Where(b => b.Hearth != null && At(b.Hearth) == null && At(b.Home) == null && b.Hearth.DistanceTo(b.entity.Pos.AsBlockPos) < 60).GroupBy(b => b.Hearth!.ToString()).Where(g => g.Count() >= 3)) { var p = new Place(g.First().Hearth!.Copy()) { Meet = Cal.TotalDays, Came = Cal.TotalDays }; p.People.AddRange(g); All.Add(p); break; }
         foreach (var p in All) { if (p.People.Count > 0) Gather(p); Count(p); }
-        double now = Cal.TotalHours; if (hour < 0) hour = now; if (now - hour >= 1) { hour = now; foreach (var p in All) Newcomers(p); sys.Paths.Fade(); }
+        double now = Cal.TotalHours; if (hour < 0) hour = now; if (now - hour >= 1) { hour = now; foreach (var p in All) { Newcomers(p); Somewhere(p); } sys.Paths.Fade(); }
     }
 
     // ---- what they have put by
@@ -96,8 +96,6 @@ public class Places(ICoreServerAPI api, HearthfolkSystem sys)
         if (most > 0 && room < grown + carried) { bool silo = grain > .55f * grown && stores.Count > 0; ideas.Add((silo ? "a silo" : "a granary", Of(b => .35f + 1.4f * b.Lean) * Math.Min(1.5f, most / (n * 1.6f * EntityBehaviorBody.Daily)) / (1 + soon / 4), 22, () => silo ? House(p, "silo", 3, 3, 3, 3) : House(p, "granary", 5, 4, 2, GameMath.Clamp(n / 2, 3, 6)))); }
         float walls = Of(b => b.Fear * 1.3f + Math.Min(.6f, threat * .06f)); if (!wall && pit && p.Pit != null) ideas.Add(("a wall", walls + .1f, 60, () => Round(p)));
         if (p.Smithy == null && sys.Metal.Known && p.Lodes.ContainsValue(Goods.Clay) && (p.Grit.Count > 0 || p.Lodes.ContainsValue(Goods.Ore))) ideas.Add(("a smithy", .7f * walls + (beds >= n ? .4f : .1f), 16, () => Works_(p)));
-        // somewhere to put things down comes before anything else worth the name
-        if (!p.Works.Any(w => w is Baskets) && p.Lodes.ContainsValue(Goods.Reed)) ideas.Add(("baskets", .7f, 4, () => Weave(p)));
         // there is no starting on rock before there is anything to break it with
         if (!pit && p.Picks > 0) ideas.Add(("a stone pit", .6f * walls + (beds >= n ? .3f : .05f), 14, () => Dig(p)));
         if (n >= 10 && !p.Houses.Any(h => h.Use == "hall")) ideas.Add(("a hall", .5f, 45, () => House(p, "hall", 7, Math.Clamp(n / 2 + 3, 9, 13), 3, 0)));
@@ -106,13 +104,15 @@ public class Places(ICoreServerAPI api, HearthfolkSystem sys)
         if (open >= 1 + n / 7) { float most_ = p.Works.Where(w => !w.Finished && !w.Ever).Max(Need); ideas.RemoveAll(i => i.good < most_ * 1.3f || p.Works.Any(w => !w.Finished && !w.Ever && i.what.EndsWith(w.Use))); if (ideas.Count == 0) { Say($"{n} people talked it over and will finish what they have begun"); return; } }
         foreach (var (what, good, hours, plan) in ideas.OrderByDescending(i => i.good / (i.hours + 12)))
         {
-            if (good < .08f || plan() is not { } spec) continue; if (what == "baskets") { var few = Make(spec); few.Worth = GameMath.Clamp(.45f + good, .5f, 1.9f); p.Works.Add(few); Say($"{voices.Count} of {n} people settled on baskets at {few.At.X}, {few.At.Y}, {few.At.Z}"); continue; } /* small enough to do besides */ var w = Make(spec); w.Worth = GameMath.Clamp(.45f + good, .5f, 1.9f); p.Works.Add(w); p.Said = what;
+            if (good < .08f || plan() is not { } spec) continue; var w = Make(spec); w.Worth = GameMath.Clamp(.45f + good, .5f, 1.9f); p.Works.Add(w); p.Said = what;
             Say($"{voices.Count} of {n} people talked it over and settled on {what} at {w.At.X}, {w.At.Y}, {w.At.Z}: {string.Join(", ", ideas.OrderByDescending(i => i.good / (i.hours + 12)).Select(i => $"{i.what} {i.good:0.00} for {i.hours:0}h"))}. Beds {beds}, stored {p.Stock:0} of {p.Holds:0}, in the ground {grown:0}, threat {threat:0.0}"); return;
         }
         Say($"{voices.Count} of {n} people talked it over and could not find anything worth doing, or anywhere to do it: {string.Join(", ", ideas.Select(i => $"{i.what} {i.good:0.00}"))}");
     }
     /// <summary>How much colder it will be here two months on. Everybody knows that winter follows autumn, and nobody waits for the first frost to think of a roof.</summary>
     float Turning(Place p) { float At(double d) => Yard.Ba.GetClimateAt(p.Centre, EnumGetClimateMode.ForSuppliedDate_TemperatureOnly, d)?.Temperature ?? 10; double t = Cal.TotalDays; int month = Cal.DaysPerMonth; return Math.Max(0, At(t) - Math.Min(At(t + month), At(t + 2 * month))); }
+    /// <summary>Somewhere to put things down is no matter for a gathering: once anybody knows where reeds stand, a row of baskets is begun.</summary>
+    void Somewhere(Place p) { if (p.Works.Count == 0 || p.People.Count == 0 || p.Works.Any(w => w is Baskets) || !p.Lodes.ContainsValue(Goods.Reed) || Weave(p) is not { } spec) return; var few = Make(spec); few.Worth = 1.15f; p.Works.Add(few); Say($"baskets begun at {few.At.X}, {few.At.Y}, {few.At.Z}"); }
     /// <summary>A dry, level spot by the fire for a row of them.</summary>
     string? Weave(Place p)
     {
@@ -126,7 +126,7 @@ public class Places(ICoreServerAPI api, HearthfolkSystem sys)
     }
     /// <summary>The ground the place stands on: all that can be walked to from its middle and back again. A cave with a drop into it is no part of that.</summary>
     HashSet<BlockPos>? Ground(Place p) { if (p.Walks == null || Cal.TotalHours - p.Walked > 1.5) { p.Walked = Cal.TotalHours; p.Walks = sys.Footing.Ground(p.Centre.AddCopy(1, 0, 0), 48); } return p.Walks.Count > 700 ? p.Walks : null; }
-    public HashSet<BlockPos>? Home(BlockPos at) => All.FirstOrDefault(p => p.Works.Count > 0 && Math.Max(Math.Abs(at.X - p.Centre.X), Math.Abs(at.Z - p.Centre.Z)) < 46) is { } p ? Ground(p) : null;
+    public HashSet<BlockPos>? Home(BlockPos at) => All.FirstOrDefault(p => p.People.Count > 0 && Math.Max(Math.Abs(at.X - p.Centre.X), Math.Abs(at.Z - p.Centre.Z)) < 46) is { } p ? Ground(p) : null;
     public bool Beyond(Place p, BlockPos at, BlockPos me)
     {
         if (Ground(p) is not { } walks) return false;
