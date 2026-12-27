@@ -95,7 +95,7 @@ public partial class AiTaskLive
             var goods = Pack.Where(s => FoodIn(s.Itemstack) + RawIn(s.Itemstack) > 0 && Places.Boxes(place).Any(b => Slot(b, s.Itemstack) != null)).ToList(); if (goods.Count == 0) break; if (Hopeless(h.Step)) continue; var at = h.Step.ToVec3d().Add(.5, 0, .5); float dry = Math.Max(.2f, 1 - place.Stock / Places.Wish(place));
             Offer(ref best, new("putting food by", Math.Min(over, 2000) * .025f * dry / (Walk(at) + 3) * 6, at, 1.2f, 3, "work", () => PutBy(h, over))); break;
         }
-        if (full < .7f && food < 200 && place.Stock > 100) foreach (var h in place.Stores.OrderBy(h => h.Step.DistanceTo(entity.Pos.AsBlockPos)))
+        if (full < .7f && food < 200 && place.Stock > 100) foreach (var h in place.Stores.OrderBy(h => h.Step.DistanceTo(entity.Pos.AsBlockPos) + Soonest(h) / 2 /* half an hour's rot is worth a step */))
         {
             if (Hopeless(h.Step) || !h.Boxes.Any(b => world.BlockAccessor.GetBlockEntity(b) is BlockEntityContainer c && c.Inventory.Any(Edible))) continue; var at = h.Step.ToVec3d().Add(.5, 0, .5);
             // from a long way off they make for the village first, and look for the door when they can see it
@@ -122,6 +122,8 @@ public partial class AiTaskLive
     }
     /// <summary>Whoever has the lid off throws out what has rotted.</summary>
     void Turn(Work h) { foreach (var b in h.Boxes.Select(b => world.BlockAccessor.GetBlockEntity(b)).OfType<BlockEntityContainer>()) foreach (var s in b.Inventory) if (Surroundings.Rotten(s)) { world.SpawnItemEntity(s.TakeOutWhole(), entity.Pos.XYZ); s.MarkDirty(); b.MarkDirty(true); } }
+    /// <summary>How many hours until something in there goes off.</summary>
+    float Soonest(Work h) => h.Boxes.Select(b => world.BlockAccessor.GetBlockEntity(b)).OfType<BlockEntityContainer>().SelectMany(b => b.Inventory.Where(Edible)).Select(s => Math.Min(400, Surroundings.Left(world, s))).DefaultIfEmpty(400).Min();
     bool Edible(ItemSlot s) => !s.Empty && (FoodIn(s.Itemstack) > 0 && body.Knows(s.Itemstack.Collectible.Code.ToString()) >= 0 || RawIn(s.Itemstack) > 0);
     static ItemSlot? Slot(BlockEntityContainer b, ItemStack s)
     {
@@ -145,7 +147,7 @@ public partial class AiTaskLive
     }
     void FetchFood(Work h)
     {
-        OpenDoor(h); Turn(h); float need = 1000; foreach (var b in h.Boxes.Select(b => world.BlockAccessor.GetBlockEntity(b)).OfType<BlockEntityContainer>()) foreach (var s in b.Inventory.Where(Edible).OrderBy(s => Surroundings.Left(world, s)).ToList())
+        OpenDoor(h); Turn(h); float need = 1000; foreach (var (b, s) in h.Boxes.Select(b => world.BlockAccessor.GetBlockEntity(b)).OfType<BlockEntityContainer>().SelectMany(b => b.Inventory.Where(Edible).Select(s => (b, s))).OrderBy(x => Surroundings.Left(world, x.s)).ToList()) // whichever jar it is in
         {
             if (need <= 0) return; float each = Math.Max(1, (FoodIn(s.Itemstack) + RawIn(s.Itemstack)) / s.StackSize); var got = s.TakeOut(Math.Min(s.StackSize, (int)Math.Ceiling(need / each))); need -= got.StackSize * each; if (!entity.TryGiveItemStack(got) || got.StackSize > 0) { Slot(b, got)?.Itemstack?.SetFrom(got); if (got.StackSize > 0) world.SpawnItemEntity(got, entity.Pos.XYZ); need = 0; } s.MarkDirty(); b.MarkDirty(true);
         }

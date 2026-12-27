@@ -79,7 +79,7 @@ public class Footing(ICoreAPI api)
     /// <summary>Would going there leave them shut in with less ground than they have now?</summary>
     public bool Trap(BlockPos me, BlockPos at)
     {
-        HashSet<BlockPos>? there = null; for (int d = 0; d <= 2; d++) for (int x = -d; x <= d; x++) for (int z = -d; z <= d; z++)
+        HashSet<BlockPos>? there = null; for (int d = 0; d <= 2 && there == null /* a ledge out of reach overhead is no way out of a shaft */; d++) for (int x = -d; x <= d; x++) for (int z = -d; z <= d; z++)
         {
             if (Math.Max(Math.Abs(x), Math.Abs(z)) != d || Spot(at.AddCopy(x, 0, z)) is not { } f) continue;
             if (there?.Contains(f) == true) continue; if (Pocket(f) is not { } p || p.Contains(me)) return false; if (there == null || p.Count > there.Count) there = p;
@@ -128,8 +128,9 @@ public class Footing(ICoreAPI api)
     /// <summary>For somebody who is shut in: what to do next, where to stand for it, and the earth to use if any is needed.</summary>
     public (Piece work, BlockPos? earth, BlockPos stand)? Next(BlockPos me, System.Func<BlockPos, bool> soft, System.Func<BlockPos, bool> clear)
     {
+        long now = api.World.ElapsedMilliseconds; barren.RemoveAll(b => b.until <= now); if (barren.Any(b => b.at.DistanceTo(me) < 16)) return Try(me, soft, clear, false);
         if (Try(me, soft, clear, true) is { } done) return done; if (plan is not { } p || !p.work.Any(w => !w.Cut && w.Jump == null) || !p.work.All(w => clear(w.At))) return null;
-        plan = null; return Try(me, soft, clear, false); // no earth to be had, so the way out has to do without
+        barren.Add((now + 900000, me.Copy())); plans.RemoveAll(q => q.cells == p.cells); plan = null; return Try(me, soft, clear, false); // no earth to be had, so the way out has to do without
     }
     (Piece work, BlockPos? earth, BlockPos stand)? Try(BlockPos me, System.Func<BlockPos, bool> soft, System.Func<BlockPos, bool> clear, bool pile)
     {
@@ -149,7 +150,7 @@ public class Footing(ICoreAPI api)
             }
             // never the stair they have already made
             var best = from.OrderBy(q => q.v).Take(12).Select(q => q.s).FirstOrDefault(s => !cells.Contains(s.UpCopy()) || Joined(at, cells, s.UpCopy()));
-            if (best != null) return (w, best, stand);
+            if (best != null) return (w, best, stand); if (pile) return null; // nothing to pile up with, and half a cutting on the way to a stair that will never be is worse than none
         }
         return under; // earth with something on top of it: from below, then, and what comes down gets dug too
     }
@@ -169,6 +170,7 @@ public class Footing(ICoreAPI api)
         var from = earth ?? w.At; var b = Ba.GetBlock(from); Cut(from); if (earth != null) { if (Ba.GetBlock(w.At).Id != 0) Ba.BreakBlock(w.At, null); Ba.SetBlock(b.Id, w.At); foreach (var e in api.World.GetEntitiesAround(w.At.ToVec3d().Add(.5, 0, .5), 1.5f, 1.5f, e => e is EntityAgent && e.Pos.AsBlockPos.Equals(w.At))) e.Pos.Y = w.At.Y + 1.01; }
         api.World.PlaySoundAt(b.Sounds?.Place.Location, w.At.X + .5, w.At.Y + .5, w.At.Z + .5); Forget();
     }
+    readonly List<(long until, BlockPos at)> barren = []; // where there was no earth to be had, so that the way out has to be cut
     readonly List<(long until, HashSet<BlockPos> cells)> pools = [];
     public void Forget() { known.Clear(); pools.Clear(); plans.Clear(); plan = null; }
 }
