@@ -18,6 +18,10 @@ They plant. Each person asks what one more plant would feed them from now on: le
 
 Where three or more settle round one fire, somewhere begins. Every other evening they sit down together, and each speaks from what they have been through: cold nights, an empty belly, a fright. What would do them all the most good for the work it takes is what they set about: a hut, a granary, a silo, a hall, a stone pit, a wall. There is no list of stages. People who were attacked want stone, and people with grain in the ground want somewhere dry to put it. Each building is one shape worked out from its size, the rain and the rock underfoot, framed first and then thatched, daubed or laid in stone, and cut into chiselled blocks. What is done is read from the world, so whatever knocks a piece out makes work again.
 
+A home is shaped by who will live in it and where it stands. How many they are sets how long it is, and a big family gets another room. Farmers build on a store, and people who work with their hands build on an open bay. The walls are whatever costs these hands least on this ground: logs by a wood, clay over woven sticks in the open, stone for a mason who has a pit to take it from. Rain puts a stone foot under it, and a hard wind turns the door and the bay away and leans the ends of the roof in. While somebody is freezing it is only four walls and a roof.
+
+Metal costs what it costs the game. A smithy is two holes to fire pots in, a pit for charcoal, a chest, a mould and a fire under a roof. It takes clay that somebody has found, 20 bits of copper picked up or panned from gravel, sixty-four split logs burned under earth for most of a day, and pots fired for as long, before there is one copper pick. Rock asks for that pick, takes as long as it takes a player, and wears it out. The smithy keeps no list of steps: what stands in the holes, the chest and the fire says what can be done next, and anyone may do it.
+
 A granary with its door shut is a cellar to the game, and food keeps about three and a half times as long in it. A stone pit gives stone for work without eating up the hill. The wall follows the ground round everything they have, the side they were attacked from goes up first, and it is left open where feet have worn a path. People who are fit and armed stand up to a drifter together, and after a bad night somebody stays up to watch.
 
 Trees are planted again where they were felled, so a wood comes to be theirs. Days spent there teach people to see a thing sooner and to be noticed later. A place that is fed, has beds to spare and is not in trouble draws newcomers. They start a good way off, out of any player's sight, and walk in by the way others came, and feet wear that way into a path.
@@ -36,9 +40,10 @@ Nobody follows a schedule. Whenever someone is free they compare everything in r
 | `src/Fields.cs` | What can be planted, what it would give, and where it would do best |
 | `src/Places.cs` | Where people have settled, what they decide together, newcomers and worn paths |
 | `src/Works.cs` | What is being built and what is still to do: houses, the wall, the stone pit |
+| `src/Smithy.cs`, `src/AiTaskLive.Smithy.cs` | What stands in a smithy and what can be done with it; looking for clay and ore, panning, charcoal and casting |
 | `src/House.cs` | The one shape that huts, granaries, silos and halls all are |
 | `src/AiTaskLive.Village.cs` | Working on what was settled, storing food, talking, standing guard, planting trees |
-| `src/Woodcraft.cs` | Being noticed later and seeing sooner, learned among trees, and two corrections to the game's way finding: headroom on a step, and tilled hillsides |
+| `src/Woodcraft.cs` | Being noticed later and seeing sooner, learned among trees, and three corrections to the game's way finding: headroom on a step, tilled hillsides, and open flame |
 | `src/EntityBehaviorPack.cs` | What a person can carry |
 | `src/Game.cs` | Animals as food: what is on them, how near they let people come, and throwing |
 | `src/Carving.cs` | The crafts, and the carving they fill in |
@@ -59,12 +64,14 @@ Put the zip from `build/` in your `Mods` folder. In a world, with creative right
 - `/folk list` says how each of them is doing
 - `/folk come 2` has two more set out for the place you stand in, from out of sight
 - `/folk place` says how the place you stand in is doing
-- `/folk raise hut` puts a finished building up near you to look at. It also knows `granary`, `silo`, `hall`, `pit` and, once there is a pit, `wall`
+- `/folk raise hut` puts a finished building up near you to look at. It also knows `granary`, `silo`, `hall`, `smithy`, `pit` and, once there is a pit, `wall`
 
 ## Test it
 
 `VINTAGE_STORY=<server folder> sh tests/ingame/run.sh [seed] [port]` starts a real server, puts seven people in a wild spot and writes down what happens every minute. `FOLK_MINUTES`, `FOLK_HOUR` and `FOLK_DAY` set how long and when. Two real minutes are one game hour. `FOLK_GAME` takes a list of animals to put nearby, and gives everyone a spear and a knife, to watch the hunting by itself. `FOLK_SKIP` lets that many days pass at once half way through, to see what was planted ripen. `FOLK_PUT=x,y,z` sets the people down in a spot of your choice, such as a hole, and `FOLK_CLIMB=x,y,z` works out alone how much earth has to be moved to get out of it.
 
 More for long runs: `FOLK_PEOPLE` sets how many, `FOLK_STOCK=1` gives them full packs, `FOLK_RAID=n` sends n drifters every night, `FOLK_LEAP=n` lets n days go by every night so that a season fits in a few days of watching, `FOLK_WILD=0` stops the trickle of animals that stands in for the ones the game keeps putting near a player, `FOLK_RESUME=1` carries on with a saved world, and `FOLK_SHOW=<file>` puts one of every building up and says whether the game takes the stores for closed rooms.
+
+For single things: `FOLK_FORGE=clay-blue:40,...` puts up a smithy with that in its chest, and with it `FOLK_WORK=pit!,wall` marks out things for them to build, or puts them up at once where there is a `!`. `FOLK_HOMES=<file>` puts six different households' homes up side by side and writes the scene down. `FOLK_FIND` counts what lies near the start.
 
 Never commit game files or DLLs here.
