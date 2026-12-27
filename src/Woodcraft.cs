@@ -2,6 +2,7 @@ using System;
 using HarmonyLib;
 using Vintagestory.API.Common;
 using Vintagestory.API.Common.Entities;
+using Vintagestory.API.MathTools;
 using Vintagestory.GameContent;
 
 namespace Hearthfolk;
@@ -22,6 +23,7 @@ public static class Woodcraft
     {
         if (harmony != null) return; harmony = new Harmony(HearthfolkSystem.Id); var after = new HarmonyMethod(typeof(Woodcraft), nameof(After));
         foreach (var t in new[] { typeof(AiTaskBaseTargetable), typeof(AiTaskBaseTargetableR) }) if (AccessTools.DeclaredMethod(t, "CanSense", [typeof(Entity), typeof(double)]) is { } m) harmony.Patch(m, postfix: after);
+        if (AccessTools.DeclaredMethod(typeof(Vintagestory.Essentials.AStar), "traversable") is { } step) harmony.Patch(step, new HarmonyMethod(typeof(Headroom), nameof(Headroom.Before)), new HarmonyMethod(typeof(Headroom), nameof(Headroom.After)));
     }
     public static void Stop() { harmony?.UnpatchAll(HearthfolkSystem.Id); harmony = null; }
     static void After(AiTaskBase __instance, Entity __0, double __1, ref bool __result)
@@ -38,4 +40,15 @@ public static class Woodcraft
     static readonly AccessTools.FieldRef<AiTaskBase, EntityAgent> Me = AccessTools.FieldRefAccess<AiTaskBase, EntityAgent>("entity");
     static readonly AccessTools.FieldRef<AiTaskFleeEntity, float> Range = AccessTools.FieldRefAccess<AiTaskFleeEntity, float>("seekingRange");
     public static float Reach(AiTaskFleeEntity t) => Range(t); public static void Reach(AiTaskFleeEntity t, float to) => Range(t) = to;
+}
+
+/// <summary>To step up a block somebody has to rise by a block first, and that takes room over the head where they are now. The game's way finding looks only at where they will be, and sends people up out of low caves through the roof.</summary>
+static class Headroom
+{
+    static readonly AccessTools.FieldRef<Vintagestory.Essentials.AStar, CollisionTester> Test = AccessTools.FieldRefAccess<Vintagestory.Essentials.AStar, CollisionTester>("collTester"); static readonly AccessTools.FieldRef<Vintagestory.Essentials.AStar, IBlockAccessor> Blocks = AccessTools.FieldRefAccess<Vintagestory.Essentials.AStar, IBlockAccessor>("blockAccess");
+    public static void Before(Vintagestory.Essentials.PathNode node, out int __state) => __state = node.Y;
+    public static void After(Vintagestory.Essentials.AStar __instance, Vintagestory.Essentials.PathNode node, Cuboidf entityCollBox, Cardinal fromDir, ref bool __result, int __state)
+    {
+        if (!__result || node.Y <= __state || entityCollBox.Height < 1.4f) return; if (Test(__instance).IsColliding(Blocks(__instance), entityCollBox, new Vec3d(node.X - fromDir.Normali.X + .5, node.Y + .01, node.Z - fromDir.Normali.Z + .5) { }, false)) __result = false;
+    }
 }
