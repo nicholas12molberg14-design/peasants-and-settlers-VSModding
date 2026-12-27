@@ -55,14 +55,16 @@ public abstract class Work(Yard yard, string spec)
     bool Ours(BlockPos p) => Yard.Ba.GetBlockEntity(p) is BlockEntityMicroBlock m && m.BlockName?.StartsWith(Name) == true || Cells.Any(k => k.Job is Job.Put or Job.Lay && k.Sets != null && k.Pos.Equals(p) && Yard.Ba.GetBlock(p).Id == k.Sets.Id);
 
     /// <summary>The pieces that could go up now: with something under them or beside them to hold on to, the ground first and what stands inside last.</summary>
-    public IEnumerable<Cell> Ready(int most)
+    public IEnumerable<Cell> Ready(int most, Vec3d? near = null)
     {
-        Look(); int n = 0; Job at = Job.Put; foreach (var c in Cells) if (!c.Done && c.Job < at) at = c.Job;
-        foreach (var c in Cells)
-        {
-            if (c.Done || c.Job > (at is Job.Frame or Job.Lay ? Job.Cover : at) || n >= most) continue; if (!Held(c)) continue; n++; yield return c;
-        }
+        // one stretch of a long wall can be going up while the ground is still being cleared for the next
+        Look(); int n = 0; var first = new Dictionary<(int, int), Job>(); (int, int) Part(Cell c) => (c.Pos.X / Stretch, c.Pos.Z / Stretch);
+        foreach (var c in Cells) if (!c.Done && (!first.TryGetValue(Part(c), out var j) || c.Job < j)) first[Part(c)] = c.Job;
+        var open = Cells.Select((c, i) => (c, i)).Where(q => !q.c.Done && first[Part(q.c)] is var at && q.c.Job <= (at is Job.Frame or Job.Lay ? Job.Cover : at)); if (near != null && Stretch < 100) open = open.OrderBy(q => q.c.Pos.DistanceTo(near.AsBlockPos) + q.i * .05f);
+        foreach (var (c, _) in open.ToList()) { if (n >= most) yield break; if (!Held(c)) continue; n++; yield return c; }
     }
+    /// <summary>How far one part of it waits for another.</summary>
+    protected virtual int Stretch => 1 << 20;
     bool Held(Cell c)
     {
         if (c.Job is Job.Clear or Job.Put or Job.Fill || this is Pit) return true; if (c.Job == Job.Cover && State(c.Pos) == 1) return Yard.Solid(c.Pos.DownCopy()) || !Cells.Any(k => k.Job == Job.Cover && !k.Done && k.Pos.X == c.Pos.X && k.Pos.Z == c.Pos.Z && k.Pos.Y == c.Pos.Y - 1);
@@ -194,6 +196,7 @@ public class Ring : Work
         // a stretch at a time, from the dangerous side round
         Cells = all.OrderBy(q => (int)(q.near * Radius / 6)).ThenBy(q => q.c.Job).ThenBy(q => q.c.Pos.Y).Select(q => q.c).ToList();
     }
+    protected override int Stretch => 5;
     static float Turned(float a) { while (a > Math.PI) a -= 6.2831855f; while (a < -Math.PI) a += 6.2831855f; return a; }
     float Angle((int x, int z) p) => (float)Math.Atan2(p.z - At.Z, p.x - At.X);
     public float Reach(float t) { float k = (t / 6.2831855f % 1 + 1) % 1 * reach.Length; int i = (int)k; float f = k - i; return reach[i % reach.Length] * (1 - f) + reach[(i + 1) % reach.Length] * f; }

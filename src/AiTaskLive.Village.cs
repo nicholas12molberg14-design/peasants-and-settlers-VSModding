@@ -28,7 +28,7 @@ public partial class AiTaskLive
         foreach (var w in place.Works.ToList())
         {
             if (w.Finished) continue; Cell? can = null; double cd = 1e9; float all = 26 * heart * w.Worth * (w.Ever ? .5f : 1); int short_ = 0;
-            foreach (var c in w.Ready(16 + place.People.Count))
+            foreach (var c in w.Ready(16 + place.People.Count, here))
             {
                 if (!Around.Free(c.Pos, entity.EntityId) || Hopeless(c.Pos)) continue; bool pays = true; for (int k = 0; k < have.Length; k++) if (c.Bill[k] > have[k]) pays = false;
                 if (pays) { double d = c.Pos.DistanceTo(here.AsBlockPos) * (1 + .02 * c.Seconds); if (d < cd) { cd = d; can = c; } }
