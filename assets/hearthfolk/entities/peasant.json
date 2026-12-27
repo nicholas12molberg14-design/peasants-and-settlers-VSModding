@@ -580,8 +580,8 @@
       ],
       "priority": 1.6,
       "movespeed": 0.04,
-      "seekingRange": 8,
-      "fleeingDistance": 14,
+      "seekingRange": 11,
+      "fleeingDistance": 18,
       "animation": "run",
       "animationSpeed": 1.6,
       "skipEntityCodes": [
