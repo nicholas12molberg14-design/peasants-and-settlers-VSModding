@@ -27,5 +27,13 @@ public static class Beasts
     public static bool Turns(Entity e) => AiTaskLive.Bites(e) && Tasks(e).Any(t => t is AiTaskSeekEntity s && Us(s));
     /// <summary>What it does to somebody in a second, once it has reached them.</summary>
     public static float Bite(Entity e) => Tasks(e).OfType<AiTaskMeleeAttack>().Where(Us).Select(t => Damage(t) / Math.Max(.5f, (Swing(t) + (t.Mincooldown + t.Maxcooldown) / 2f) / 1000)).DefaultIfEmpty(1).Max();
+    /// <summary>What it would eat of the beds round it by this time tomorrow, going by how often it feeds and what it has a taste for.</summary>
+    public static float Robs(Entity e, Fields fields)
+    {
+        if (!e.Alive || Tasks(e).OfType<AiTaskSeekFoodAndEat>().FirstOrDefault(t => t.Diet != null) is not { } eats) return 0; float food = 0; int beds = 0;
+        foreach (var (pos, crop) in fields.Growing) if (Math.Abs(pos.X - e.Pos.X) < 16 && Math.Abs(pos.Z - e.Pos.Z) < 16 && crop is BlockCrop && e.World.BlockAccessor.GetBlockEntity(pos.DownCopy()) is BlockEntityFarmland f && f.IsSuitableFor(e, eats.Diet)) { food += fields.Feeds(crop); beds++; }
+        return beds == 0 ? 0 : food / beds * Math.Min(beds, 24 / Math.Max(1f, (float)(Least(eats) + Most(eats)) / 2));
+    }
+    static readonly AccessTools.FieldRef<AiTaskBase, double> Least = AccessTools.FieldRefAccess<AiTaskBase, double>("MinCooldownHours"), Most = AccessTools.FieldRefAccess<AiTaskBase, double>("MaxCooldownHours");
     public static float Tough(Entity e) => e.GetBehavior<EntityBehaviorHealth>()?.Health ?? 10;
 }
