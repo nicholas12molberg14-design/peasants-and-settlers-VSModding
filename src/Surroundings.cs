@@ -119,9 +119,10 @@ public class Surroundings(ICoreServerAPI api, Tools tools, Fields fields)
     public bool Sheer(BlockPos p) => cliffs.TryGetValue(Crag(p), out long t) && t > api.World.ElapsedMilliseconds;
 
     // ground where somebody hungry looked and found nothing. They tell each other, and nobody goes there again for a day
-    readonly Dictionary<(int, int), double> bare = [];
-    public void Picked(Vec3d at) => bare[((int)at.X >> 5, (int)at.Z >> 5)] = api.World.Calendar.TotalDays + 1;
-    public bool Poor(Vec3d at) => bare.TryGetValue(((int)at.X >> 5, (int)at.Z >> 5), out double t) && t > api.World.Calendar.TotalDays;
+    readonly Dictionary<(int, int), (double until, int times)> bare = [];
+    public void Picked(Vec3d at) { var k = ((int)at.X >> 5, (int)at.Z >> 5); bare[k] = (api.World.Calendar.TotalDays + 1, bare.TryGetValue(k, out var b) ? b.times + 1 : 1); }
+    /// <summary>How little anybody expects of that ground, going by how often it has been gone over for nothing.</summary>
+    public float Poor(Vec3d at) => bare.TryGetValue(((int)at.X >> 5, (int)at.Z >> 5), out var b) && b.until > api.World.Calendar.TotalDays ? Math.Min(14, 1.5f + .2f * b.times) : 0;
 
     // people can see where somebody else is already heading
     public bool Free(BlockPos p, long who) => !taken.TryGetValue(p, out var t) || t.who == who || t.until < api.World.ElapsedMilliseconds;

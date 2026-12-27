@@ -15,13 +15,15 @@ public partial class AiTaskLive
     Places Places => HearthfolkSystem.Of(world)!.Places; Place? Place => Places.At(body.Home) ?? Places.At(body.Hearth);
     /// <summary>What one more of each kind of stuff would be worth to them, for the work that is waiting on it.</summary>
     readonly float[] want = new float[Goods.Kinds];
+    /// <summary>With an axe a log is as good as so many poles.</summary>
+    const int Poles = 5;
     int Has(int good) => Pack.Where(s => Goods.Of(s.Itemstack.Collectible) == good).Sum(s => s.StackSize);
     Item? Spear => Held.Find(t => Game.Flies(t) != null);
 
     /// <summary>The pieces waiting to go up. Whoever has what the nearest takes does it, and whoever hasn't knows what is worth bringing.</summary>
     void Toil(ref Act? best, Place place, Vec3d here, float dark)
     {
-        var have = new int[Goods.Kinds]; for (int k = 0; k < have.Length; k++) have[k] = Has(k);
+        var have = new int[Goods.Kinds]; for (int k = 0; k < have.Length; k++) have[k] = Has(k); bool splits = Held.Any(t => t.Tool == EnumTool.Axe); int spare = splits ? have[Goods.Log] : 0; have[Goods.Stick] += Poles * spare;
         foreach (var w in place.Works.ToList())
         {
             if (w.Finished) continue; Cell? can = null; double cd = 1e9; float all = 26 * w.Worth * (w.Ever ? .5f : 1); int short_ = 0;
@@ -32,6 +34,7 @@ public partial class AiTaskLive
                 // bring enough for a few pieces at once, but nobody carries a whole house
                 if (short_ < 5) { short_++; for (int k = 0; k < have.Length; k++) if (c.Bill[k] > 0 && have[k] < Math.Min(60, 5 * c.Bill[k])) want[k] = Math.Max(want[k], all / c.Bill.Sum * (pays ? .45f : .8f) / (1 + .12f * have[k] / c.Bill[k])); }
             }
+            if (splits && want[Goods.Stick] > 0) want[Goods.Log] = Math.Max(want[Goods.Log], want[Goods.Stick] * Poles * .8f);
             if (can == null) continue; if (w.Stand(can, here, Hopeless) is not { } stand) { hopeless[can.Pos] = world.ElapsedMilliseconds + 60000; continue; }
             var at = stand.ToVec3d().Add(.5, 0, .5); Offer(ref best, new(can.Job switch { Job.Clear => w.Use == "pit" ? "digging the pit" : "clearing the ground", Job.Fill => "levelling the ground", Job.Lay => "laying stone", Job.Frame => "putting up a frame", Job.Put => "fitting out", _ => "building" }, all / (Walk(at) + can.Seconds + 2) * 6 * Sight(dark), at, 1.1f, can.Seconds, can.Job is Job.Clear or Job.Fill ? "gather" : "work", () => Labour(w, can), can.Pos));
         }
@@ -45,7 +48,7 @@ public partial class AiTaskLive
     void Labour(Work w, Cell c)
     {
         if (!w.Do(c, entity)) { if (!c.Done) Give(); return; }
-        for (int k = 0; k < Goods.Kinds; k++) { int need = c.Bill[k]; foreach (var s in Pack.Where(s => Goods.Of(s.Itemstack.Collectible) == k).ToList()) { if (need <= 0) break; int n = Math.Min(need, s.StackSize); s.TakeOut(n); s.MarkDirty(); need -= n; } }
+        for (int k = 0; k < Goods.Kinds; k++) { int need = c.Bill[k]; foreach (var s in Pack.Where(s => Goods.Of(s.Itemstack.Collectible) == k).ToList()) { if (need <= 0) break; int n = Math.Min(need, s.StackSize); s.TakeOut(n); s.MarkDirty(); need -= n; } if (k == Goods.Stick && need > 0) foreach (var s in Pack.Where(s => Goods.Of(s.Itemstack.Collectible) == Goods.Log).ToList()) while (need > 0 && !s.Empty) { s.TakeOut(1); s.MarkDirty(); need -= Poles; if (need < 0 && world.GetItem(new AssetLocation("game:stick")) is { } stick) { var left = new ItemStack(stick, -need); if (!entity.TryGiveItemStack(left) || left.StackSize > 0) world.SpawnItemEntity(left, entity.Pos.XYZ); } } }
         if (c.Job == Job.Clear) Sweep(c.Pos.ToVec3d().Add(.5, .5, .5)); body.Practise(c.Job switch { Job.Lay => "masonry", Job.Clear or Job.Fill => "digging", _ => "building" }); if (w.Finished) HearthfolkSystem.Of(world)!.Mod.Logger.Notification("{0} at {1} is finished", w.Name, w.At);
     }
     /// <summary>Earth for the walls comes from a ditch round the outside, where a hole does some good.</summary>

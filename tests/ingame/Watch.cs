@@ -11,7 +11,7 @@ using Vintagestory.GameContent;
 /// <summary>Puts a group on open ground on a real server and writes down what happens. FOLK_MINUTES, FOLK_HOUR and FOLK_DAY (day of the year) set the run.</summary>
 public class Watch : ModSystem
 {
-    ICoreServerAPI api = null!; List<Entity> all = []; long start; readonly Dictionary<string, float> spent = []; Vec3d at = null!; bool stopping, skipped;
+    ICoreServerAPI api = null!; List<Entity> all = []; long start; readonly Dictionary<string, float> spent = []; Vec3d at = null!; bool stopping, skipped; double leapt;
     static float Env(string n, float d) => float.TryParse(Environment.GetEnvironmentVariable(n), out var v) ? v : d;
     public override bool ShouldLoad(EnumAppSide s) => s == EnumAppSide.Server;
     void Say(string s) => api.Logger.Notification("[folk] " + s);
@@ -154,6 +154,8 @@ public class Watch : ModSystem
         if ((int)Math.Round(min) % 5 == 0) Map();
         foreach (var e in all.Where(e => e.Alive && e.GetBehavior<EntityBehaviorTaskAI>()?.TaskManager.ActiveTasksBySlot.Any(t => t is AiTaskFleeEntity) == true)) Say("  fleeing: " + string.Join(" ", w.GetEntitiesAround(e.Pos.XYZ, 16, 8, x => x.Code.Path.StartsWith("drifter") || x.Code.Path.StartsWith("wolf") || x.Code.Path.StartsWith("bear") || x.Code.Path.StartsWith("hyena") || x.Code.Path.StartsWith("shiver") || x.Code.Path.StartsWith("bowtorn")).Select(x => x.Code.Path)));
         var F = api.ModLoader.GetModSystem<HearthfolkSystem>().Fields; Say("  growing: " + string.Join(", ", F.Growing.GroupBy(x => x.block.Code.Path + (x.block.GetBEBehavior<BEBehaviorFruitingBush>(x.pos) is { } g ? " " + g.BState.Growthstate : "")).Select(g => $"{g.Count()} {g.Key}")));
+        // FOLK_LEAP=<days> lets that many days go by unlived every night at one, so that a season fits in a few days of watching
+        if (Env("FOLK_LEAP", 0) is > 0 and var leap && c.HourOfDay is > 1 and < 5 && c.TotalDays > leapt + .9) { c.Add(leap * c.HoursPerDay); leapt = c.TotalDays; Say($"{leap} days go by: {c.PrettyDate()}"); }
         // FOLK_SKIP=<days> lets the seasons run on without them, once, half way
         if (Env("FOLK_SKIP", 0) is > 0 and var days && !skipped && min > Env("FOLK_MINUTES", 5) / 2) { skipped = true; Say($"skipping {days} days"); c.Add(days * c.HoursPerDay); }
         foreach (var e in w.LoadedEntities.Values.Where(e => e.Alive && e.Code.Path.StartsWith("drifter") && e.Pos.DistanceTo(at) < 120)) Say($"  drifter at ({e.Pos.X - at.X:0},{e.Pos.Z - at.Z:0}) health {e.GetBehavior<EntityBehaviorHealth>()?.Health:0} doing {string.Join(" ", e.GetBehavior<EntityBehaviorTaskAI>()?.TaskManager.ActiveTasksBySlot.Where(t => t != null).Select(t => t.GetType().Name) ?? [])}"); Say($"  thinking: {AiTaskLive.Thoughts} times, {AiTaskLive.Took / Math.Max(1, AiTaskLive.Thoughts):0.00} ms each, {AiTaskLive.Took / Math.Max(1, w.ElapsedMilliseconds - start) * 100:0.0}% of a core"); Say("  way out: " + api.ModLoader.GetModSystem<HearthfolkSystem>().Footing.Tell(at)); Say("  ends: " + string.Join(", ", AiTaskLive.Ends.OrderByDescending(x => x.Value).Select(x => $"{x.Key} {x.Value}")));

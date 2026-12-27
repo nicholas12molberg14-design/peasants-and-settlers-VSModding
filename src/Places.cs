@@ -61,12 +61,12 @@ public class Places(ICoreServerAPI api, HearthfolkSystem sys)
     /// <summary>Whether tonight is an evening for it.</summary>
     public bool Meeting(Place p)
     {
-        if (p.People.Count < 3) return false; double d = Cal.TotalDays; bool idle = p.Works.All(w => w.Ever || w.Finished) && d >= p.Meet - 1.6; return (d >= p.Meet || idle) && Cal.HourOfDay is > 18.2f and < 21.5f || idle && Cal.HourOfDay is > 6.5f and < 8.5f;
+        if (p.People.Count < 3) return false; double d = Cal.TotalDays; bool idle = p.Works.All(w => w.Ever || w.Finished) && d >= p.Meet - 1.4; return (d >= p.Meet || idle) && Cal.HourOfDay is > 18.2f and < 21.5f || idle && Cal.HourOfDay is > 6.5f and < 8.5f;
     }
     void Gather(Place p)
     {
         if (!Meeting(p)) return; int here = p.People.Count(b => Far(p.Centre, b.entity.Pos.XYZ) < 9 && b.Resting | b.entity.Pos.Motion.Length() < .01); bool late = Cal.HourOfDay is > 20.6f or > 7.8f and < 9;
-        if (here < (late ? 2 : Math.Max(3, (int)(p.People.Count * .7f)))) return; p.Meet = Math.Floor(Cal.TotalDays) + 2; var heard = p.People.Where(b => Far(p.Centre, b.entity.Pos.XYZ) < 12).ToList(); Settle(p, heard);
+        if (here < (late ? 2 : Math.Max(3, (int)(p.People.Count * .7f)))) return; p.Meet = Cal.TotalDays + 1.8; var heard = p.People.Where(b => Far(p.Centre, b.entity.Pos.XYZ) < 12).ToList(); Settle(p, heard);
     }
     /// <summary>Each speaks from what they have been through: cold nights, empty bellies, frights. What would do them all the most good for the work it takes is what they set about.</summary>
     void Settle(Place p, List<EntityBehaviorBody> voices)
