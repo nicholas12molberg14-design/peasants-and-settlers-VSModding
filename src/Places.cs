@@ -90,7 +90,7 @@ public class Places(ICoreServerAPI api, HearthfolkSystem sys)
     /// <summary>Whether tonight is an evening for it.</summary>
     public bool Meeting(Place p)
     {
-        if (p.People.Count < 3) return false; double d = Cal.TotalDays; bool idle = p.Works.All(w => w.Ever || w.Finished) && d >= p.Meet - 1.4; return (d >= p.Meet || idle) && Cal.HourOfDay is > 18.2f and < 21.5f || idle && Cal.HourOfDay is > 6.5f and < 8.5f;
+        if (p.People.Count < 3) return false; double d = Cal.TotalDays; bool idle = (p.Works.All(w => w.Ever || w.Finished) || p.Holds > 0 && p.Stock > .97f * p.Holds && !p.Works.Any(w => w.Use is "granary" or "silo" && !w.Finished && !w.Ever)) && d >= p.Meet - 1.4; return (d >= p.Meet || idle) && Cal.HourOfDay is > 18.2f and < 21.5f || idle && Cal.HourOfDay is > 6.5f and < 8.5f;
     }
     void Gather(Place p)
     {
@@ -108,14 +108,15 @@ public class Places(ICoreServerAPI api, HearthfolkSystem sys)
         float turn = Turning(p), cold = Of(b => (p.Own.ContainsKey(b.Person) ? .2f : 1) * GameMath.Clamp((21 - b.Night + turn) / 9, .25f, 1.6f)); if (beds < n) ideas.Add(("a hut", cold * Math.Min(1, (n - beds) / 4f + .4f), 30, () => Home(p, beds == 0 ? 2 : cold)));
         // a store has to stand by the time there is something to put in it, and not long before
         float soon = stores.Count == 0 && p.Days < p.Ease ? sys.Fields.Soonest(p.Centre, Span) ?? 9 : 0;
-        if (most > 0 && room < grown + carried) { bool silo = grain > .55f * grown && stores.Count > 0; ideas.Add((silo ? "a silo" : "a granary", Of(b => .35f + 1.4f * b.Lean) * Math.Min(1.5f, most / (n * 1.6f * EntityBehaviorBody.Daily)) / (1 + soon / 4), 22, () => silo ? House(p, "silo", 3, 3, 3, 3) : House(p, "granary", 5, 4, 2, GameMath.Clamp(n / 2, 3, 6)))); }
+        float lost = GameMath.Clamp(1 - room / Math.Max(1, grown + carried), 0, 1), hold = Of(b => .35f + 1.4f * b.Lean) * (1 + 1.5f * lost); // what has nowhere to go when it is ripe was grown for the crows
+        if (most > 0 && room < grown + carried) { bool silo = grain > .55f * grown && stores.Count > 0; ideas.Add((silo ? "a silo" : "a granary", hold * Math.Min(1.5f, most / (n * 1.6f * EntityBehaviorBody.Daily)) / (1 + soon / 4), 22, () => silo ? House(p, "silo", 3, 3, 3, 3) : House(p, "granary", 5, 4, 2, GameMath.Clamp(n / 2, 3, 6)))); }
         float walls = Of(b => b.Fear * 1.3f + Math.Min(.6f, threat * .06f)); if (!wall && pit && p.Pit != null) ideas.Add(("a wall", walls + .1f, 60, () => Round(p)));
         if (p.Smithy == null && sys.Metal.Known && p.Lodes.ContainsValue(Goods.Clay) && (p.Grit.Count > 0 || p.Lodes.ContainsValue(Goods.Ore))) ideas.Add(("a smithy", .7f * walls + (beds >= n ? .4f : .1f), 16, () => Works_(p)));
         // there is no starting on rock before there is anything to break it with
         if (!pit && p.Picks > 0) ideas.Add(("a stone pit", .6f * walls + (beds >= n ? .3f : .05f), 14, () => Dig(p)));
         if (n >= 10 && !p.Houses.Any(h => h.Use == "hall")) ideas.Add(("a hall", .5f, 45, () => House(p, "hall", 7, Math.Clamp(n / 2 + 3, 9, 13), 3, 0)));
         // what is half built is weighed again along with the rest, and left standing if something matters more now
-        float Need(Work w) => w.Use switch { "hut" => cold, "wall" => walls + .1f, "granary" or "silo" => Of(b => .35f + 1.4f * b.Lean), "pit" => .6f * walls + .3f, "smithy" => .7f * walls + .4f, _ => .5f }; foreach (var w in p.Works) if (!w.Finished && !w.Ever) w.Worth = GameMath.Clamp(.45f + Need(w), .5f, 1.9f);
+        float Need(Work w) => w.Use switch { "hut" => cold, "wall" => walls + .1f, "granary" or "silo" => hold, "pit" => .6f * walls + .3f, "smithy" => .7f * walls + .4f, _ => .5f }; foreach (var w in p.Works) if (!w.Finished && !w.Ever) w.Worth = GameMath.Clamp(.45f + Need(w), .5f, 1.9f);
         if (open >= 1 + n / 7) { float most_ = p.Works.Where(w => !w.Finished && !w.Ever).Max(Need); ideas.RemoveAll(i => i.good < most_ * 1.3f || p.Works.Any(w => !w.Finished && !w.Ever && i.what.EndsWith(w.Use))); if (ideas.Count == 0) { Say($"{n} people talked it over and will finish what they have begun"); return; } }
         foreach (var (what, good, hours, plan) in ideas.OrderByDescending(i => i.good / (i.hours + 12)))
         {
