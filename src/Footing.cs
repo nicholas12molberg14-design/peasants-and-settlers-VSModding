@@ -24,7 +24,7 @@ public class Footing(ICoreAPI api)
     /// <summary>Somewhere to stand, or water to swim on.</summary>
     public bool Stand(BlockPos p) => Open(p) && Open(p.UpCopy()) && Floor(p.DownCopy());
 
-    IEnumerable<BlockPos> Steps(BlockPos c)
+    public IEnumerable<BlockPos> Steps(BlockPos c)
     {
         bool head = Open(c.UpCopy(2)); foreach (var f in BlockFacing.HORIZONTALS)
         {
@@ -32,13 +32,17 @@ public class Footing(ICoreAPI api)
             if (!Open(n) || !Open(n.UpCopy())) continue; for (int k = 0; k <= Drop; k++, n = n.DownCopy()) { if (!Open(n)) break; if (Floor(n.DownCopy())) { yield return n; break; } }
         }
     }
+    /// <summary>The ground of the village that a spot lies in, if it lies in one.</summary>
+    public System.Func<BlockPos, HashSet<BlockPos>?>? Home;
     /// <summary>Everywhere that can be walked to from here, if that is so little that whoever is there is shut in. Null where there is room.</summary>
     public HashSet<BlockPos>? Pocket(BlockPos from)
     {
         long now = api.World.ElapsedMilliseconds; if (known.TryGetValue(from, out var k) && k.until > now) return k.cells;
         if (known.Count > 400) foreach (var old in known.Where(x => x.Value.until <= now).Select(x => x.Key).ToList()) known.Remove(old);
+        // near a village the question is whether they can get home, for a cave may be as big as you like
+        var home = Home?.Invoke(from); int most = home != null ? 5000 : Roomy; if (home?.Contains(from) == true) { known[from.Copy()] = (now + 20000, null); return null; }
         HashSet<BlockPos>? cells = [from.Copy()]; var open = new Queue<BlockPos>(); open.Enqueue(from.Copy());
-        while (open.Count > 0 && cells != null) foreach (var n in Steps(open.Dequeue())) if (cells.Add(n)) { if (cells.Count >= Roomy || Ba.GetChunkAtBlockPos(n) == null) { cells = null; break; } open.Enqueue(n); }
+        while (open.Count > 0 && cells != null) foreach (var n in Steps(open.Dequeue())) if (cells.Add(n)) { if (cells.Count >= most || home != null && (home.Contains(n) || Home!(n) == null) || Ba.GetChunkAtBlockPos(n) == null) { cells = null; break; } open.Enqueue(n); }
         known[from.Copy()] = (now + 20000, cells); return cells;
     }
     /// <summary>All the ground round here that can be walked to and back again without a climb or a drop.</summary>

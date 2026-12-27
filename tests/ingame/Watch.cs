@@ -36,6 +36,13 @@ public class Watch : ModSystem
         }
         foreach (var (n, c) in seen) Say($"{c} = {n}");
     }
+    /// <summary>How the way home runs from here, if there is one on foot.</summary>
+    void Way(BlockPos me)
+    {
+        var f = api.ModLoader.GetModSystem<HearthfolkSystem>().Footing; var p = P.At(me); if (p == null) { Say("no place near"); return; } Say($"{p.Works.Count} works, home ground {P.Home(me)?.Count}, has it {P.Home(me)?.Contains(me)}");
+        var from = new Dictionary<BlockPos, BlockPos> { [me.Copy()] = me }; var open = new Queue<BlockPos>(); open.Enqueue(me.Copy()); while (open.Count > 0 && from.Count < 60000) { var c = open.Dequeue(); if (c.DistanceTo(p.Centre) < 4) { var way = new List<string>(); for (; !c.Equals(me); c = from[c]) way.Add($"{c.X - at.X:0},{c.Y - at.Y:0},{c.Z - at.Z:0}"); way.Reverse(); Say($"{way.Count} steps: {string.Join(" ", way)}"); return; } foreach (var n in f.Steps(c)) if (from.TryAdd(n, c)) open.Enqueue(n); }
+        Say($"no way among {from.Count} spots");
+    }
     /// <summary>FOLK_CLIMB=x,y,z works out alone, with nobody there, how much earth has to be moved to get out of a hole.</summary>
     void Climb(BlockPos me)
     {
@@ -112,12 +119,12 @@ public class Watch : ModSystem
     }
     void Begin(BlockPos sp)
     {
-        if (Environment.GetEnvironmentVariable("FOLK_CLIMB") is { } hole) { at = sp.ToVec3d(); var o = hole.Split(',').Select(int.Parse).ToArray(); Climb(sp.AddCopy(o[0], o[1], o[2])); api.Server.ShutDown(); return; }
+        if (Environment.GetEnvironmentVariable("FOLK_CLIMB") is { } hole) { at = sp.ToVec3d(); var o = hole.Split(',').Select(int.Parse).ToArray(); api.Event.RegisterCallback(_ => { Way(sp.AddCopy(o[0], o[1], o[2])); Climb(sp.AddCopy(o[0], o[1], o[2])); api.Server.ShutDown(); }, 6000); return; }
         if (Environment.GetEnvironmentVariable("FOLK_SHOW") is { } show) { at = sp.ToVec3d(); Show(sp, show); return; }
         if (Environment.GetEnvironmentVariable("FOLK_SLICE") is { } cut) { Slice(sp, cut.Split(',').Select(int.Parse).ToArray()); api.Server.ShutDown(); return; }
         var c = api.World.Calendar; float day = Env("FOLK_DAY", -1); if (day >= 0) c.Add((float)((day - c.DayOfYear + c.DaysPerYear) % c.DaysPerYear) * c.HoursPerDay); bool back = Environment.GetEnvironmentVariable("FOLK_RESUME") != null; if (!back) c.Add((float)((Env("FOLK_HOUR", 14) - c.HourOfDay + 24) % 24));
         at = sp.ToVec3d(); all = back ? api.World.LoadedEntities.Values.Where(e => e.HasBehavior<EntityBehaviorBody>()).ToList() : api.ModLoader.GetModSystem<HearthfolkSystem>().Arrive(at, (int)Env("FOLK_PEOPLE", 7), 0); if (!back && Env("FOLK_STOCK", 0) > 0) foreach (var e in all) foreach (var (i, n) in new[] { ("stick", 60), ("drygrass", 60), ("knife-generic-flint", 1), ("axe-flint", 1), ("spear-generic-flint", 1), ("grain-spelt", 40), ("stone-granite", 40) }) if (api.World.GetItem(new AssetLocation("game:" + i)) is { } it) ((EntityAgent)e).TryGiveItemStack(new ItemStack(it, n)); P.Arrived = more => { foreach (var e in more) { e.AlwaysActive = true; all.Add(e); } }; Raids(); Wild(); if (Environment.GetEnvironmentVariable("FOLK_PUT") is { } put) { var o = put.Split(',').Select(double.Parse).ToArray(); foreach (var e in all) e.TeleportToDouble(at.X + o[0], at.Y + o[1], at.Z + o[2]); } foreach (var e in all) e.AlwaysActive = true; start = api.World.ElapsedMilliseconds; Snap();
-        var clim = api.World.BlockAccessor.GetClimateAt(sp, EnumGetClimateMode.NowValues); Say($"{all.Count} people, {c.PrettyDate()}, {clim.Temperature:0.0} degrees, day of year {c.DayOfYear} of {c.DaysPerYear}");
+        P.Arrived += n => { all.AddRange(n); Say($"{n.Count} newcomers"); }; var clim = api.World.BlockAccessor.GetClimateAt(sp, EnumGetClimateMode.NowValues); Say($"{all.Count} people, {c.PrettyDate()}, {clim.Temperature:0.0} degrees, day of year {c.DayOfYear} of {c.DaysPerYear}");
         var S = api.ModLoader.GetModSystem<HearthfolkSystem>().Around; var g = S.Things(at, 40, 0).Select(p => (api.World.BlockAccessor.GetBlock(p).Code.Path, S.Now(p, [], out _))).GroupBy(x => x.Path).OrderByDescending(x => x.Count()).Take(14); Say("in reach: " + string.Join(", ", g.Select(x => $"{x.Count()} {x.Key} ({x.Max(y => y.Item2.Satiety):0} food, {x.Max(y => y.Item2.BurnSeconds):0}s)")));
         api.Event.RegisterGameTickListener(dt => { foreach (var e in all) if (e.Alive) { if (e.State != EnumEntityState.Active) e.State = EnumEntityState.Active; var k = e.GetBehavior<EntityBehaviorBody>().Doing; spent[k] = spent.GetValueOrDefault(k) + dt; } }, 500);
         // the game only moves bodies that some player is near enough to see, and here there is no player

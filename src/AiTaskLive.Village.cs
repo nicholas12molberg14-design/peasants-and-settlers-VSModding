@@ -36,7 +36,7 @@ public partial class AiTaskLive
                 if (short_ < 5) { short_++; for (int k = 0; k < have.Length; k++) if (c.Bill[k] > 0 && have[k] < Math.Min(60, 5 * c.Bill[k])) want[k] = Math.Max(want[k], all / c.Bill.Sum * (pays ? .45f : .8f) / (1 + .12f * have[k] / c.Bill[k])); }
             }
             if (splits && want[Goods.Stick] > 0) want[Goods.Log] = Math.Max(want[Goods.Log], want[Goods.Stick] * Poles * .8f);
-            if (can == null) continue; if (w.Stand(can, here, Hopeless) is not { } stand) { hopeless[can.Pos] = world.ElapsedMilliseconds + 60000; continue; }
+            if (can == null) continue; if (w.Stand(can, here, q => Hopeless(q) || Beyond(q)) is not { } stand) { hopeless[can.Pos] = world.ElapsedMilliseconds + 60000; continue; }
             // each trade gets through its own work faster, and so ends up doing more of it
             float takes = can.Seconds * body.Slow(Craft_(can.Job)); var at = stand.ToVec3d().Add(.5, 0, .5); Offer(ref best, new(can.Job switch { Job.Clear => w.Use == "pit" ? "digging the pit" : "clearing the ground", Job.Fill => "levelling the ground", Job.Lay => "laying stone", Job.Frame => "putting up a frame", Job.Put => "fitting out", _ => "building" }, all / (Walk(at) + takes + 2) * 6 * Sight(dark), at, 1.1f, takes, can.Job is Job.Clear or Job.Fill ? "gather" : "work", () => Labour(w, can), can.Pos));
         }

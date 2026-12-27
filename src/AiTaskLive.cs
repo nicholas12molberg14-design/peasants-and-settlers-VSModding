@@ -63,7 +63,8 @@ public partial class AiTaskLive : AiTaskBase
     /// <summary>What could hurt them, judged by whether it bites and not by its name.</summary>
     static bool Bites(Entity e) => e.Alive && !e.HasBehavior<EntityBehaviorBody>() && e is not EntityPlayer && e.GetBehavior<EntityBehaviorTaskAI>()?.TaskManager.AllTasks.Any(t => t is AiTaskMeleeAttack or AiTaskMeleeAttackR) == true;
     Entity[] dangers = []; int baffled;
-    void Offer(ref Act? best, Act a) { if (a.Reach < 50 && a.Name != "fighting") foreach (var d in dangers) { double q = d.Pos.DistanceTo(a.At); if (q < 18) a.Worth *= (float)(.05 + .95 * q * q / 324); } if (a.Reach < 50 && a.Name is not ("fighting" or Refuge_)) a.Worth /= 1 + Scars(a.At); if (a.Worth <= .01f || (a.Reach < 50 && Hopeless(a.At.AsBlockPos))) return; if (best == null || a.Worth > best.Worth) best = a; }
+    bool Beyond(BlockPos at) => Place is { } p && Places.Beyond(p, at, entity.Pos.AsBlockPos);
+    void Offer(ref Act? best, Act a) { if (a.Reach < 50 && a.Name != "fighting") foreach (var d in dangers) { double q = d.Pos.DistanceTo(a.At); if (q < 18) a.Worth *= (float)(.05 + .95 * q * q / 324); } if (a.Reach < 50 && a.Name is not ("fighting" or Refuge_)) a.Worth /= 1 + Scars(a.At); if (a.Worth <= .01f || (a.Reach < 50 && Hopeless(a.At.AsBlockPos)) || a.Reach < 50 && a.Prey == null && a.Name != "fighting" && (best == null || a.Worth > best.Worth) && Beyond(a.At.AsBlockPos)) return; if (best == null || a.Worth > best.Worth) best = a; }
     /// <summary>How much longer the way is than it looks, for the open water they can see lying across it.</summary>
     float Round(Vec3d to)
     {
@@ -187,7 +188,7 @@ public partial class AiTaskLive : AiTaskBase
         // ---- animals: the meat on one against the walk, the throws it takes to bring it down and the time to find the spear again
         foreach (var (e, meat) in Game.About(here, 34))
         {
-            float flesh = Math.Min(3000, meat.Satiety * Game.Weight(e)) * foodWorth * seen; if (flesh <= 0 || Hopeless(e.Pos.AsBlockPos)) continue; var at = e.Pos.XYZ; float way = Walk(at) * Round(at);
+            float flesh = Math.Min(3000, meat.Satiety * Game.Weight(e)) * foodWorth * seen; if (flesh <= 0 || Hopeless(e.Pos.AsBlockPos) || e.Alive && missed.TryGetValue(e.EntityId, out long wait) && wait > world.ElapsedMilliseconds) continue; var at = e.Pos.XYZ; float way = Walk(at) * Round(at);
             if (!e.Alive)
             {
                 float cut = flesh / (way + meat.Cutting + 1.5f) * 6; if (!Around.Free(e.Pos.AsBlockPos, entity.EntityId)) continue;
@@ -319,11 +320,14 @@ public partial class AiTaskLive : AiTaskBase
         if (seed.Empty || Fields.Of(seed.Itemstack.Collectible) != what) return; if (what.Tilled && !at.Tilled && Pack.FirstOrDefault(s => s.Itemstack.Collectible.Tool == EnumTool.Hoe) is { } hoe) hoe.Itemstack.Collectible.DamageItem(world, entity, hoe);
         if (Fields.Sow(at, what, seed, entity)) body.Practise("growing"); Sweep(at.Pos.ToVec3d().Add(.5, .3, .5));
     }
+    // animals there is no throwing at from where they stood: others in the way, or a bank of earth
+    readonly Dictionary<long, long> missed = [];
+    bool Clear(Entity e) { BlockSelection? b = null; EntitySelection? s = null; world.RayTraceForSelection(entity.Pos.XYZ.Add(0, 1.5, 0), e.Pos.XYZ.Add(0, e.CollisionBox.YSize * .6, 0), ref b, ref s, (p, k) => k.CollisionBoxes is { Length: > 0 } && k.BlockMaterial != EnumBlockMaterial.Leaves, _ => false); return b == null; }
     void Throw(Entity prey)
     {
         if (!prey.Alive || Pack.FirstOrDefault(s => s.Itemstack.Collectible is Item i && Game.Flies(i) != null) is not { } spear) return;
         // nobody lets go with somebody standing in the way
-        float hand = body.Practice("throwing"); if (Game.Crossed(entity, prey, hand)) return; Game.Throw(entity, spear.TakeOut(1), prey, hand); spear.MarkDirty(); body.Practise("throwing"); body.Practise(Woodcraft.Craft, .5f); foreach (var e in world.GetEntitiesAround(entity.Pos.XYZ, 10, 5, e => e != entity)) e.GetBehavior<EntityBehaviorBody>()?.Practise("throwing", .2f);
+        float hand = body.Practice("throwing"); if (Game.Crossed(entity, prey, hand) || !Clear(prey)) { missed[prey.EntityId] = world.ElapsedMilliseconds + 25000; baffled += 2; return; } Game.Throw(entity, spear.TakeOut(1), prey, hand); spear.MarkDirty(); body.Practise("throwing"); body.Practise(Woodcraft.Craft, .5f); foreach (var e in world.GetEntitiesAround(entity.Pos.XYZ, 10, 5, e => e != entity)) e.GetBehavior<EntityBehaviorBody>()?.Practise("throwing", .2f);
     }
     void Fetch(Entity e)
     {
@@ -415,7 +419,7 @@ public partial class AiTaskLive : AiTaskBase
             var now = prey.Pos.XYZ; if (!prey.Alive || prey.FeetInLiquid || now.DistanceTo(entity.Pos.XYZ) > 40) { End(prey.Alive ? "got away" : "somebody was quicker"); return false; }
             act.At = now; if (!Close() && now.DistanceTo(aimed) > 3 && clock - set > 1) { set = clock; Go(); }
         }
-        if (!there) { if (failed || clock > 45 + 1.2f * aimed.DistanceTo(here_)) { End(failed ? why : "took too long"); Give(); return false; } if (Close()) Arrive(); else if (again) { again = false; Go(); } return true; }
+        if (!there) { if (failed || clock > 45 + 1.2f * aimed.DistanceTo(here_)) { if (!failed) baffled++; End(failed ? why : "took too long"); Give(); return false; } if (Close()) Arrive(); else if (again) { again = false; Go(); } return true; }
         if (act.Name == "sleeping" && !body.Asleep) return false;
         if (act.Until?.Invoke() == true) { End("over"); return false; } if (act.Reach < 50 && act.Name is not ("digging out" or "piling up steps" or "jumping down") && here_.DistanceTo(entity.Pos.XYZ) > 6) baffled = 0; if (clock < act.Seconds) return true;
         act.Done?.Invoke(); End("done"); if (act.Reach < 50 && baffled > 0 && act.Name is not ("digging out" or "piling up steps" or "jumping down")) baffled--; return false;
