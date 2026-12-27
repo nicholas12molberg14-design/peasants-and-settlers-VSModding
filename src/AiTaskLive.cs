@@ -207,7 +207,7 @@ public partial class AiTaskLive : AiTaskBase
             // what could be eaten is only sown by somebody who can spare it
             if (spot == null || !Fields.Still(spot)) continue; if (eaten) sv *= Math.Max(0, full * 1.5f - .4f);
             int hoe = plant.Tilled && !spot.Tilled && !held.Any(t => t.Tool == EnumTool.Hoe) ? lacking.FindIndex(m => m.Kind == EnumTool.Hoe) : -1; if (hoe >= 0) { would[hoe] = Math.Max(would[hoe], sv); continue; } if (plant.Tilled && !spot.Tilled && !held.Any(t => t.Tool == EnumTool.Hoe)) continue;
-            Offer(ref best, new(plant.Tilled ? "sowing" : "planting", sv, spot.Pos.ToVec3d().Add(.5, 0, .5), 2.2f, plant.Tilled && !spot.Tilled ? 5 : 2.5f, "gather", () => Sow(spot, plant, slot), spot.Pos));
+            Offer(ref best, new(plant.Tilled ? "sowing" : "planting", sv / body.Slow("growing"), spot.Pos.ToVec3d().Add(.5, 0, .5), 2.2f, (plant.Tilled && !spot.Tilled ? 5 : 2.5f) * body.Slow("growing"), "gather", () => Sow(spot, plant, slot), spot.Pos));
         }
         if (near != null) Offer(ref best, new(gives.Tree ? "felling a tree" : gives.FoodCode != null && gives.Satiety * foodWorth > gives.BurnSeconds * 3.5f * freshWorth ? "gathering food" : gives.Straw > 0 ? "pulling grass" : "gathering wood", bw, near.ToVec3d().Add(.5, 0, .5), 2.4f, gives.Work, gives.Tree ? "work" : "gather", () => Pick(near), near));
         if (place != null && place.Threat(cal.TotalDays) + body.Fear * 2 is > .2f and var scared) for (int k = 0; k < would.Length; k++) if (Game.Flies(lacking[k].Tool) != null) would[k] = Math.Max(would[k], bw + 1 + 1.5f * Math.Min(4, scared));

@@ -35,7 +35,7 @@ public class EntityBehaviorBody(Entity entity) : EntityBehavior(entity)
     public override string PropertyName() => Code;
 
     /// <summary>Who this is, for as long as anyone remembers them. The game's own entity id is lost when a body dies, gets up or is put away with its village; this isn't.</summary>
-    public string Person { get { var p = T.GetString("person"); if (p == null) { T.SetString("person", p = Guid.NewGuid().ToString("N")); entity.WatchedAttributes.MarkPathDirty(HearthfolkSystem.Id); } return p; } }
+    public string Person { get { var p = T.GetString("person"); if (p == null) { T.SetString("person", p = Guid.NewGuid().ToString("N")); Brought(); entity.WatchedAttributes.MarkPathDirty(HearthfolkSystem.Id); } return p; } }
     double lay = -1;
     /// <summary>Tells any other mod that cares who slept where. Nothing here depends on somebody listening.</summary>
     bool frugal;
@@ -44,6 +44,21 @@ public class EntityBehaviorBody(Entity entity) : EntityBehavior(entity)
         if (Asleep) { if (lay < 0) lay = now; return; } if (lay < 0) return; var t = new TreeAttribute(); var p = entity.Pos.AsBlockPos;
         t.SetString("person", Person); t.SetInt("x", p.X); t.SetInt("y", p.Y); t.SetInt("z", p.Z); t.SetDouble("hours", now - lay); lay = -1; if (t.GetDouble("hours") > .2) entity.World.Api.Event.PushEvent(HearthfolkSystem.Id + ":slept", t);
     }
+
+    /// <summary>What they did for a living before they had nothing. Everybody has farmed a bit, built a bit and dug a bit; at one thing they are good.</summary>
+    static readonly (string name, int often, (string craft, float years)[] hand)[] trades =
+    [
+        ("farmer", 34, [("growing", 45)]), ("woodcutter", 12, [(Woodcraft.Craft, 40), ("building", 12)]), ("carpenter", 12, [("building", 45)]), ("mason", 10, [("masonry", 45), ("quarrying", 12)]),
+        ("quarryman", 7, [("quarrying", 45), ("digging", 20)]), ("shepherd", 10, [("throwing", 14), (Woodcraft.Craft, 20)]), ("ditcher", 9, [("digging", 45)]), ("soldier", 6, [("fighting", 22), ("throwing", 10)]),
+    ];
+    public string Trade => T.GetString("trade") ?? "";
+    void Brought()
+    {
+        if (T.GetTreeAttribute("practice") != null) return; int r = entity.World.Rand.Next(trades.Sum(t => t.often)); var mine = trades[0]; foreach (var t in trades) if ((r -= t.often) < 0) { mine = t; break; }
+        T.SetString("trade", mine.name); foreach (var (craft, some) in new[] { ("growing", 8f), ("building", 5f), ("digging", 8f) }) Practise(craft, some * (.5f + (float)entity.World.Rand.NextDouble())); foreach (var (craft, years) in mine.hand) Practise(craft, years * (.6f + .8f * (float)entity.World.Rand.NextDouble()));
+    }
+    /// <summary>How long a job takes these hands, against somebody who does it middling well.</summary>
+    public float Slow(string craft) => 1.45f - .8f * (1 - (float)Math.Exp(-Practice(craft) / 25));
 
     /// <summary>1 = eaten and fine, -1 = seen it hurt somebody, 0 = no idea.</summary>
     public int Knows(string food) => T.GetTreeAttribute("food")?.GetInt(food) is { } own and not 0 ? own : Common(food);

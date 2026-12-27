@@ -31,7 +31,7 @@ public class HearthfolkSystem : ModSystem
     public static string Tell(Entity e)
     {
         var b = e.GetBehavior<EntityBehaviorBody>(); var h = e.GetBehavior<EntityBehaviorHunger>(); var l = e.GetBehavior<EntityBehaviorTaskAI>()?.TaskManager.GetTask<AiTaskLive>(); var hp = e.GetBehavior<EntityBehaviorHealth>();
-        return e.Alive ? $"{e.GetName()}: {b.Doing.Replace('-', ' ')}, health {hp?.Health:0.#}, fed {100 * h?.Saturation / h?.MaxSaturation:0}%, warmth {100 * b.Warmth:0}%, tired {100 * b.Tired:0}%, carrying {l?.Food:0} food and {l?.Fuel:0}s of fuel" : $"{e.GetName()}: dead, {b.LastHurt}";
+        return e.Alive ? $"{e.GetName()}{(b.Trade.Length > 0 ? ", " + b.Trade : "")}: {b.Doing.Replace('-', ' ')}, health {hp?.Health:0.#}, fed {100 * h?.Saturation / h?.MaxSaturation:0}%, warmth {100 * b.Warmth:0}%, tired {100 * b.Tired:0}%, carrying {l?.Food:0} food and {l?.Fuel:0}s of fuel" : $"{e.GetName()}: dead, {b.LastHurt}";
     }
     public List<Entity> Arrive(Vec3d at, int n, int dim)
     {

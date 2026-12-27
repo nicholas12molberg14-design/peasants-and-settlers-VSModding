@@ -37,20 +37,22 @@ public partial class AiTaskLive
             }
             if (splits && want[Goods.Stick] > 0) want[Goods.Log] = Math.Max(want[Goods.Log], want[Goods.Stick] * Poles * .8f);
             if (can == null) continue; if (w.Stand(can, here, Hopeless) is not { } stand) { hopeless[can.Pos] = world.ElapsedMilliseconds + 60000; continue; }
-            var at = stand.ToVec3d().Add(.5, 0, .5); Offer(ref best, new(can.Job switch { Job.Clear => w.Use == "pit" ? "digging the pit" : "clearing the ground", Job.Fill => "levelling the ground", Job.Lay => "laying stone", Job.Frame => "putting up a frame", Job.Put => "fitting out", _ => "building" }, all / (Walk(at) + can.Seconds + 2) * 6 * Sight(dark), at, 1.1f, can.Seconds, can.Job is Job.Clear or Job.Fill ? "gather" : "work", () => Labour(w, can), can.Pos));
+            // each trade gets through its own work faster, and so ends up doing more of it
+            float takes = can.Seconds * body.Slow(Craft_(can.Job)); var at = stand.ToVec3d().Add(.5, 0, .5); Offer(ref best, new(can.Job switch { Job.Clear => w.Use == "pit" ? "digging the pit" : "clearing the ground", Job.Fill => "levelling the ground", Job.Lay => "laying stone", Job.Frame => "putting up a frame", Job.Put => "fitting out", _ => "building" }, all / (Walk(at) + takes + 2) * 6 * Sight(dark), at, 1.1f, takes, can.Job is Job.Clear or Job.Fill ? "gather" : "work", () => Labour(w, can), can.Pos));
         }
         if (want[Goods.Earth] > 0 && Bank(place, here) is { } dig) Offer(ref best, new("digging earth", want[Goods.Earth] / (Walk(dig.ToVec3d()) + 6) * 6 * Sight(dark), dig.ToVec3d().Add(.5, 1, .5), 2.2f, 5, "gather", () => { if (Soft(dig) && Spare(place, dig)) { world.BlockAccessor.BreakBlock(dig, null); Sweep(dig.ToVec3d().Add(.5, .5, .5)); } }, dig));
         if (place.Pit is { } pit && want[Goods.Stone] > 0 && pit.Face.Where(f => Around.Free(f, entity.EntityId) && !Hopeless(f)).OrderBy(f => f.DistanceTo(here.AsBlockPos)).FirstOrDefault() is { } face)
         {
-            float yield = 5 + 5 * (1 - (float)Math.Exp(-body.Practice("quarrying") / 30)); var at = face.ToVec3d().Add(.5, 0, .5);
+            float yield = 4 + 7 * (1 - (float)Math.Exp(-body.Practice("quarrying") / 30)); var at = face.ToVec3d().Add(.5, 0, .5);
             Offer(ref best, new("quarrying", want[Goods.Stone] * yield / (Walk(at) * 1.6f + 18) * 6 * Sight(dark), at, .8f, 18, "work", () => { if (world.GetItem(new AssetLocation("game:stone-" + pit.Rock)) is { } s) { world.SpawnItemEntity(new ItemStack(s, (int)yield), entity.Pos.XYZ.Add(0, .3, 0)); body.Practise("quarrying"); world.PlaySoundAt(new AssetLocation("game:sounds/block/rock-break-pickaxe"), entity, null, true, 20); Sweep(entity.Pos.XYZ); } }, face) { Search = 9000 });
         }
     }
+    static string Craft_(Job j) => j switch { Job.Lay => "masonry", Job.Clear or Job.Fill => "digging", _ => "building" };
     void Labour(Work w, Cell c)
     {
         if (!w.Do(c, entity)) { if (!c.Done) Give(); return; }
         for (int k = 0; k < Goods.Kinds; k++) { int need = c.Bill[k]; foreach (var s in Pack.Where(s => Goods.Of(s.Itemstack.Collectible) == k).ToList()) { if (need <= 0) break; int n = Math.Min(need, s.StackSize); s.TakeOut(n); s.MarkDirty(); need -= n; } if (k == Goods.Stick && need > 0) foreach (var s in Pack.Where(s => Goods.Of(s.Itemstack.Collectible) == Goods.Log).ToList()) while (need > 0 && !s.Empty) { s.TakeOut(1); s.MarkDirty(); need -= Poles; if (need < 0 && world.GetItem(new AssetLocation("game:stick")) is { } stick) { var left = new ItemStack(stick, -need); if (!entity.TryGiveItemStack(left) || left.StackSize > 0) world.SpawnItemEntity(left, entity.Pos.XYZ); } } }
-        if (c.Job == Job.Clear) Sweep(c.Pos.ToVec3d().Add(.5, .5, .5)); body.Practise(c.Job switch { Job.Lay => "masonry", Job.Clear or Job.Fill => "digging", _ => "building" }); if (w.Finished) HearthfolkSystem.Of(world)!.Mod.Logger.Notification("{0} at {1} is finished", w.Name, w.At);
+        if (c.Job == Job.Clear) Sweep(c.Pos.ToVec3d().Add(.5, .5, .5)); body.Practise(Craft_(c.Job)); if (w.Finished) HearthfolkSystem.Of(world)!.Mod.Logger.Notification("{0} at {1} is finished", w.Name, w.At);
     }
     /// <summary>Earth for the walls comes from a ditch round the outside, where a hole does some good.</summary>
     BlockPos? Bank(Place p, Vec3d here)
