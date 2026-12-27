@@ -90,11 +90,11 @@ public partial class AiTaskLive : AiTaskBase
 
         dangers = world.GetEntitiesAround(here, 32, 12, Bites); Array.Clear(want); var place = Place; Remember(place); if (place != null && place.Works.Count > 0 && body.Home != null) hearth = place.Centre.ToVec3d().Add(.5, 0, .5); Fight(ref best, here); if (Refuge() is { } safe) Offer(ref best, new(Refuge_, 55, safe, 3.5f, 3, "look", null));
         // shut in: get to work on the way out
-        if (baffled >= 4 && Footing.ShutIn(here.AsBlockPos))
+        if ((baffled >= 4 || Places.Home(here.AsBlockPos) != null) && Footing.ShutIn(here.AsBlockPos))
         {
             if (Footing.Next(here.AsBlockPos, Soft, p => Around.Free(p, entity.EntityId)) is not var (work, earth, stand)) { }
             else if (work.Jump != null) Offer(ref best, new(entity.Pos.HorDistanceTo(stand.ToVec3d().Add(.5, 0, .5)) < .8 ? "jumping down" : "piling up steps", 60, (entity.Pos.HorDistanceTo(stand.ToVec3d().Add(.5, 0, .5)) < .8 ? work.At : stand).ToVec3d().Add(.5, 0, .5), .6f, .5f, "", () => Footing.Forget()));
-            else Offer(ref best, new(work.Cut ? "digging out" : "piling up steps", 60, stand.ToVec3d().Add(.5, 0, .5), 1.2f, 5, "gather", () => { if (Soft(earth ?? work.At)) Footing.Do(work, earth); baffled = Footing.ShutIn(entity.Pos.AsBlockPos) ? 4 : 0; }, work.At));
+            else Offer(ref best, new(work.Cut ? "digging out" : "piling up steps", 60, stand.ToVec3d().Add(.5, 0, .5), 1.2f, work.Cut && Footing.Rock(work.At) ? 18 * body.Slow("quarrying") : 5, "gather", () => { if (Soft(earth ?? work.At) || work.Cut && Footing.Rock(work.At)) Footing.Do(work, earth); baffled = Footing.ShutIn(entity.Pos.AsBlockPos) ? 4 : 0; }, work.At));
         }
         // ---- food in hand
         if (full < .8f && Pack.Where(s => FoodIn(s.Itemstack) > 0).OrderByDescending(s => Trust(s.Itemstack.Collectible.Code.ToString())).FirstOrDefault() is { } meal && Trust(meal.Itemstack.Collectible.Code.ToString()) is > 0 and var sure && (sure == 1 || (entity.GetBehavior<EntityBehaviorHealth>()?.Health ?? 15) > 11 || full < .1f))

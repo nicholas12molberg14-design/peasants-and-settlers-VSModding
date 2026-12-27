@@ -24,6 +24,8 @@ public class Footing(ICoreAPI api)
     /// <summary>Somewhere to stand, or water to swim on.</summary>
     public bool Stand(BlockPos p) => Open(p) && Open(p.UpCopy()) && Floor(p.DownCopy());
 
+    /// <summary>Bare rock, which wedges and a hammer get through in the end. It takes as long as it does in the stone pit.</summary>
+    public bool Rock(BlockPos p) => Ba.GetBlock(p) is { BlockMaterial: EnumBlockMaterial.Stone, EntityClass: null } b && b.Code.Path.StartsWith("rock-") | b.Code.Path.StartsWith("crackedrock-") && !(api.World.Claims.Get(p)?.Length > 0);
     public IEnumerable<BlockPos> Steps(BlockPos c)
     {
         bool head = Open(c.UpCopy(2)); foreach (var f in BlockFacing.HORIZONTALS)
@@ -83,13 +85,13 @@ public class Footing(ICoreAPI api)
     public string Looked = "";
     (long until, HashSet<BlockPos> cells, List<Piece> work, HashSet<(int, int)> columns)? plan;
     /// <summary>
-    /// The way out of a pocket that takes the least earth moved. A step up costs the earth it stands on, soft ground in the way costs the digging, rock can't be passed.
+    /// The way out of a pocket that takes the least earth moved. A step up costs the earth it stands on, soft ground in the way costs the digging, and rock costs nine times that.
     /// So steep holes get a stair, soft banks get a cut, and a ledge half way up gets used. Everyone in there works on the same way out.
     /// </summary>
     (HashSet<BlockPos> cells, List<Piece> work, HashSet<(int, int)> columns)? Out(BlockPos at, HashSet<BlockPos> cells, System.Func<BlockPos, bool> soft, bool pile)
     {
         if (plan is { } old && old.until > api.World.ElapsedMilliseconds && old.cells.Contains(at)) return (old.cells, old.work, old.columns);
-        var kind = new Dictionary<BlockPos, int>(); int Kind(BlockPos p) { if (!kind.TryGetValue(p, out int k)) kind[p.Copy()] = k = Open(p) ? 0 : soft(p) ? 1 : 2; return k; }
+        var kind = new Dictionary<BlockPos, int>(); int Kind(BlockPos p) { if (!kind.TryGetValue(p, out int k)) kind[p.Copy()] = k = Open(p) ? 0 : soft(p) ? 1 : Rock(p) ? 3 : 2; return k; }
         var best = cells.ToDictionary(c => c, _ => 0f); var from = new Dictionary<BlockPos, (BlockPos c, List<Piece> work)>(); var open = new PriorityQueue<BlockPos, float>(); foreach (var c in cells) open.Enqueue(c, 0); BlockPos? goal = null; var done = new HashSet<BlockPos>();
         while (goal == null && open.Count > 0 && done.Count < 20000)
         {
@@ -97,10 +99,10 @@ public class Footing(ICoreAPI api)
             foreach (var f in BlockFacing.HORIZONTALS) for (int y = c.Y + 1; y >= c.Y - Leap; y--)
             {
                 var n = c.AddCopy(f); n.Y = y; var work = new List<Piece>(); int k = 0, top = Math.Max(y, c.Y) + 1; bool shut = false; if (Math.Abs(n.X - at.X) > 14 || Math.Abs(n.Z - at.Z) > 14) break;
-                if (y > c.Y) { k = Kind(c.UpCopy(2)); if (k == 2) continue; if (k == 1) work.Add(new(c.UpCopy(2), true)); }
-                for (int h = top; h >= y && !shut; h--) { var q = n.UpCopy(h - y); k = Kind(q); if (k == 2) shut = true; if (k == 1) work.Add(new(q, true)); }
+                if (y > c.Y) { k = Kind(c.UpCopy(2)); if (k == 2) continue; if (k is 1 or 3) work.Add(new(c.UpCopy(2), true)); }
+                for (int h = top; h >= y && !shut; h--) { var q = n.UpCopy(h - y); k = Kind(q); if (k == 2) shut = true; if (k is 1 or 3) work.Add(new(q, true)); }
                 if (shut) { if (y <= c.Y) break; continue; }
-                float cost = best[c] + .02f + work.Count; var under = n.DownCopy(); if (y < c.Y - Drop) { cost += 3 * (c.Y - y - Drop); work.Add(new(n.Copy(), false, c)); } if (!Floor(under))
+                float cost = best[c] + .02f + work.Sum(w => Kind(w.At) == 3 ? 9 : 1); var under = n.DownCopy(); if (y < c.Y - Drop) { cost += 3 * (c.Y - y - Drop); work.Add(new(n.Copy(), false, c)); } if (!Floor(under))
                 {
                     if (y < c.Y || !pile || Kind(under) != 0) continue; var fill = new List<Piece>(); int side = y - c.Y + 1; while (fill.Count < side && !Floor(under) && Kind(under) == 0) { fill.Add(new(under, false)); under = under.DownCopy(); } // earth holds to the block beside it, so no more is needed than reaches down to the ground they come from
                     if (fill.Count < side && !Floor(under)) continue; fill.Reverse(); work.AddRange(fill); cost += 1.5f * fill.Count;
@@ -123,7 +125,7 @@ public class Footing(ICoreAPI api)
         BlockPos? By(BlockPos p) => cells.Where(c => c.DistanceTo(p) < 4 && (c.X != p.X || c.Z != p.Z)).OrderBy(c => c.DistanceTo(at)).FirstOrDefault();
         var cuts = work.Where(w => w.Cut).Select(w => w.At).ToHashSet(); foreach (var w in work)
         {
-            if (w.Jump is { } edge) { if (!cells.Contains(edge)) return null; return (w, null, edge); } if (!clear(w.At) || By(w.At) is not { } stand) continue; if (w.Cut) { if (soft(w.At) && Open(w.At.UpCopy())) return (w, null, stand); continue; }
+            if (w.Jump is { } edge) { if (!cells.Contains(edge)) return null; return (w, null, edge); } if (!clear(w.At) || By(w.At) is not { } stand) continue; if (w.Cut) { if (soft(w.At) && Open(w.At.UpCopy()) || Rock(w.At)) return (w, null, stand); continue; }
             if (!Open(w.At) || !Floor(w.At.DownCopy()) && !BlockFacing.HORIZONTALS.Any(f => Ba.GetBlock(w.At.AddCopy(f)).SideSolid[f.Opposite.Index])) continue; BlockPos? best = null; double least = 1e9;
             for (int x = -4; x <= 4; x++) for (int z = -4; z <= 4; z++) for (int y = -4; y <= 4; y++)
             {

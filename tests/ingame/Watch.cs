@@ -52,10 +52,10 @@ public class Watch : ModSystem
     /// <summary>FOLK_CLIMB=x,y,z works out alone, with nobody there, how much earth has to be moved to get out of a hole.</summary>
     void Climb(BlockPos me)
     {
-        var f = api.ModLoader.GetModSystem<HearthfolkSystem>().Footing; var ba = api.World.BlockAccessor; bool Soft(BlockPos p) => ba.GetBlock(p).BlockMaterial is EnumBlockMaterial.Soil or EnumBlockMaterial.Sand or EnumBlockMaterial.Gravel;
+        var f = api.ModLoader.GetModSystem<HearthfolkSystem>().Footing; var clock_ = System.Diagnostics.Stopwatch.StartNew(); var ba = api.World.BlockAccessor; bool Soft(BlockPos p) => ba.GetBlock(p).BlockMaterial is EnumBlockMaterial.Soil or EnumBlockMaterial.Sand or EnumBlockMaterial.Gravel;
         for (int i = 0; i < 150; i++)
         {
-            f.Forget(); var cells = f.Pocket(me); if (cells == null) { Say($"out after {i}"); return; }
+            f.Forget(); var cells = f.Pocket(me); if (cells == null) { Say($"out after {i}, {clock_.ElapsedMilliseconds} ms"); return; }
             if (f.Next(me, Soft, _ => true) is not var (w, earth, stand)) { Say(f.Looked + $" nothing more to do after {i}: {cells.Count} spots, " + string.Join(" ", cells.Select(c => $"{c.X - at.X:0},{c.Y - at.Y:0},{c.Z - at.Z:0}"))); return; }
             string S(BlockPos? p) => p == null ? "" : $"{p.X - at.X:0},{p.Y - at.Y:0},{p.Z - at.Z:0}"; Say($"{i}: {cells.Count} spots, {cells.Min(c => c.Y) - at.Y:0} to {cells.Max(c => c.Y) - at.Y:0}, {(w.Jump != null ? "jump" : w.Cut ? "cut" : "pile")} {S(w.At)} from {S(earth)}"); if (w.Jump != null) me = w.At; else f.Do(w, earth);
         }
