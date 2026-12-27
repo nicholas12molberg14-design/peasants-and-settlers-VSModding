@@ -70,7 +70,7 @@ public class Footing(ICoreAPI api)
     public Vec3d? Elbow(Vec3d at, int dim)
     {
         var me = new BlockPos((int)Math.Floor(at.X), (int)Math.Floor(at.Y + .05), (int)Math.Floor(at.Z), dim); Vec3d? best = null; double bd = 9;
-        for (int x = -2; x <= 2; x++) for (int y = -2; y <= 3; y++) for (int z = -2; z <= 2; z++) if (me.AddCopy(x, y, z) is var p && p.ToVec3d().Add(.5, .01, .5) is var v && v.DistanceTo(at) is > .6 and var d && d < bd && Stand(p) && Pocket(p) == null) { bd = d; best = v; }
+        for (int x = -2; x <= 2; x++) for (int y = -2; y <= 3; y++) for (int z = -2; z <= 2; z++) if (me.AddCopy(x, y, z) is var p && p.ToVec3d().Add(.5, .01f, .5) is var v && v.DistanceTo(at) is > .6f and var d && d < bd && Stand(p) && Pocket(p) == null) { bd = d; best = v; }
         return best;
     }
     /// <summary>Some spot one step away.</summary>
