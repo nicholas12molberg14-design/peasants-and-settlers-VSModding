@@ -140,7 +140,7 @@ public partial class AiTaskLive : AiTaskBase
         }
         else if (place == null && body.Hearth == null && Settling.Bound(entity.EntityId, here.AsBlockPos) is { } bound && !Hopeless(bound) && here.DistanceTo(bound.ToVec3d()) > 9) Offer(ref best, new("going to settle", 45, bound.ToVec3d().Add(.5, 0, .5), 6, .5f, "look", null) { Search = 14000 });
         else if (fuel >= 90 && needFire && HearthSpot(here) is { } pit) Offer(ref best, new("building a fire", 26 * chill, pit.ToVec3d().Add(.5, 0, .5), 2.2f, 6, "work", () => MakePit(pit), pit));
-        if (body.Tired > .3f) Offer(ref best, new("sleeping", Sleepy(dark) * (body.Warmth > .4f ? .8f : .3f), here, 99, 600, "sleep", null) { Until = Woken });
+        if (body.Tired > .3f) Offer(ref best, new("sleeping", Sleepy(dark) * (body.Warmth > .4f ? .8f : .3f) * (dangers.Any(d => Beasts.Comes(d) is > 0 and var comes && d.Pos.DistanceTo(here) < comes + 14) ? .02f : 1) /* nobody lies down where a bear would have them up again */, here, 99, 600, "sleep", null) { Until = Woken });
 
         // ---- the place they sleep: what would keep the most weather out, against the work of putting it up
         int sticks = Pack.Where(s => s.Itemstack.Collectible.Code.Path == "stick").Sum(s => s.StackSize), straw = Pack.Where(s => Craft.Straw(s.Itemstack.Collectible.Code.Path)).Sum(s => s.StackSize); float stickWorth = 0, strawWorth = 0;
@@ -276,7 +276,7 @@ public partial class AiTaskLive : AiTaskBase
         return best;
     }
     // by day only somebody worn out lies down
-    float Sleepy(float dark) => 14 * (float)Math.Pow(body.Tired, 24) + 26 * dark * body.Tired * body.Tired;
+    float Sleepy(float dark) => (14 * (float)Math.Pow(body.Tired, 24) + 26 * dark * body.Tired * body.Tired) * (entity.GetBehavior<EntityBehaviorHunger>() is { } h ? Math.Min(1, .15f + 5 * h.Saturation / h.MaxSaturation) : 1); // an empty belly keeps them awake
     static float Sight(float dark) => 1 - .55f * dark;
     List<(BlockPos, Weathered)> Sleepers() => world.GetEntitiesAround(body.Hearth!.ToVec3d(), 90, 40, e => e.Alive && e.HasBehavior<EntityBehaviorBody>()).Select(e => e.GetBehavior<EntityBehaviorBody>()).Where(b => b.Bed != null && b.Hearth != null && b.Hearth.Equals(body.Hearth) && b.Bed.DistanceTo(b.Hearth) < 7).Select(b => (b.Bed!, b.Lately)).ToList();
     void Build(Part p)
@@ -419,10 +419,13 @@ public partial class AiTaskLive : AiTaskBase
     /// <summary>Nobody on a long walk knows every step of it before setting out. They make for somewhere they can see on the way, and if there is no getting there, for somewhere more to the side.</summary>
     Vec3d? Leg()
     {
-        const float Far = 58, Sees = 40; double dx = act!.At.X - entity.Pos.X, dz = act.At.Z - entity.Pos.Z, far = Math.Sqrt(dx * dx + dz * dz); if (far < Far || act.Prey != null) return null;
+        const float Far = 58, Sees = 40; double dx = act!.At.X - entity.Pos.X, dz = act.At.Z - entity.Pos.Z, far = Math.Sqrt(dx * dx + dz * dz); if (act.Prey != null || far < 8 || act.Name == Refuge_) return null;
+        var fierce = dangers.Where(d => d.Alive && Beasts.Comes(d) > 0).Select(d => (d.Pos.X, d.Pos.Z, room: Beasts.Comes(d) + 5)).ToList(); if (far < Far && !Barred(act.At.X, act.At.Z)) return null;
+        // whether the straight way there leads past something that would come at them
+        bool Barred(double x, double z) { double ux = x - entity.Pos.X, uz = z - entity.Pos.Z, l = Math.Max(1, ux * ux + uz * uz); foreach (var (fx, fz, room) in fierce) { double t = Math.Clamp(((fx - entity.Pos.X) * ux + (fz - entity.Pos.Z) * uz) / l, 0, 1), ex = entity.Pos.X + ux * t - fx, ez = entity.Pos.Z + uz * t - fz; if (t > .02 && ex * ex + ez * ez < room * room) return true; } return false; }
         for (int i = turned; i < 7; i++)
         {
-            double off = (i + 1) / 2 * .45 * (i % 2 == 0 ? 1 : -1), a = Math.Atan2(dz, dx) + off, r = Sees - 3 * i; var p = new BlockPos((int)(entity.Pos.X + Math.Cos(a) * r), 0, (int)(entity.Pos.Z + Math.Sin(a) * r), entity.Pos.Dimension); if (world.BlockAccessor.GetMapChunkAtBlockPos(p) == null) continue;
+            double off = (i + 1) / 2 * .45 * (i % 2 == 0 ? 1 : -1), a = Math.Atan2(dz, dx) + off, r = Math.Min(far, Sees - 3 * i); var p = new BlockPos((int)(entity.Pos.X + Math.Cos(a) * r), 0, (int)(entity.Pos.Z + Math.Sin(a) * r), entity.Pos.Dimension); if (world.BlockAccessor.GetMapChunkAtBlockPos(p) == null || Barred(p.X, p.Z)) continue;
             p.Y = Places.Yard.Ground(p.X, p.Z, p.dimension) + 1; for (int k = 0; k < 9; k++) { var q = p.AddCopy(k % 3 - 1, 0, k / 3 - 1); if (Footing.Stand(q)) { turned = i; return q.ToVec3d().Add(.5, 0, .5); } }
         }
         return null;
