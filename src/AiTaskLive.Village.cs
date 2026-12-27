@@ -162,7 +162,7 @@ public partial class AiTaskLive
     {
         OpenDoor(h); Turn(h); float need = 1000; foreach (var (b, s) in Insides(h).SelectMany(b => b.Inventory.Where(Edible).Select(s => (b, s))).OrderBy(x => Surroundings.Left(world, x.s)).ToList()) // whichever jar it is in
         {
-            if (need <= 0) return; float each = Math.Max(1, (FoodIn(s.Itemstack) + RawIn(s.Itemstack)) / s.StackSize); var got = s.TakeOut(Math.Min(s.StackSize, (int)Math.Ceiling(need / each))); need -= got.StackSize * each; entity.TryGiveItemStack(got); if (got.StackSize > 0) /* hands full: the rest goes back where it was */ { if (s.Empty) s.Itemstack = got; else s.Itemstack.StackSize += got.StackSize; need = 0; } s.MarkDirty(); b.MarkDirty(true);
+            if (need <= 0) return; float each = Math.Max(1, (FoodIn(s.Itemstack) + RawIn(s.Itemstack)) / s.StackSize); var got = s.TakeOut(Math.Min(s.StackSize, (int)Math.Ceiling(need / each))); need -= got.StackSize * each; if (!Room(got, out var drop)) drop ??= Pack.Where(x => FoodIn(x.Itemstack) <= 0).MinBy(x => Keep(x.Itemstack)); /* on an empty stomach anything can be put down for a meal */ if (drop != null) Shed(drop); entity.TryGiveItemStack(got); if (got.StackSize > 0) /* hands full: the rest goes back where it was */ { if (s.Empty) s.Itemstack = got; else s.Itemstack.StackSize += got.StackSize; need = 0; } s.MarkDirty(); b.MarkDirty(true);
         }
         if (Place is { } p) p.Counted = -99999999;
     }
