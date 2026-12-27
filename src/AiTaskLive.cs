@@ -28,7 +28,13 @@ public partial class AiTaskLive : AiTaskBase
     readonly Dictionary<BlockPos, long> hopeless = []; string why = ""; Vec3d from = new(), here_ = new(), aimed = new(); float set;
     /// <summary>How things people tried have ended, for the test and for finding out why somebody is stuck.</summary>
     public static readonly Dictionary<string, int> Ends = [];
-    void End(string how) { string k = act!.Name + ": " + how; Ends[k] = Ends.GetValueOrDefault(k) + 1; }
+    /// <summary>Getting nowhere, time after time, from about the same spot is how somebody finds out that there is no way off it.</summary>
+    void Stray(string how)
+    {
+        if (act!.Reach >= 50 || act.Prey != null) return; if (strayed != null && entity.Pos.DistanceTo(strayed) > 45) { lost = 0; strayed = null; }
+        if (how is "no way there" or "took too long" && entity.Pos.DistanceTo(act.At) > 25 && (Place is not { } p || p.Centre.DistanceTo(entity.Pos.AsBlockPos) > 40)) { if (lost++ == 0) strayed = entity.Pos.XYZ; }
+    }
+    void End(string how) { string k = last = act!.Name + ": " + how; Ends[k] = Ends.GetValueOrDefault(k) + 1; Stray(how); }
     Surroundings Around => HearthfolkSystem.Of(world)!.Around; Shelter Shelter => HearthfolkSystem.Of(world)!.Shelter; Tools Tools => HearthfolkSystem.Of(world)!.Tools; Game Game => HearthfolkSystem.Of(world)!.Game; Fields Fields => HearthfolkSystem.Of(world)!.Fields; Settling Settling => HearthfolkSystem.Of(world)!.Settling; Footing Footing => HearthfolkSystem.Of(world)!.Footing;
     public AiTaskLive(EntityAgent e, JsonObject task, JsonObject ai) : base(e, task, ai) { body = e.GetBehavior<EntityBehaviorBody>() ?? throw new InvalidOperationException("hearthfolk.live needs hearthfolk.body listed before taskai"); MinCooldownMs = 150; MaxCooldownMs = 700; }
 
@@ -65,7 +71,7 @@ public partial class AiTaskLive : AiTaskBase
 
     /// <summary>What could hurt them, judged by whether it bites and not by its name.</summary>
     public static bool Bites(Entity e) => e.Alive && !e.HasBehavior<EntityBehaviorBody>() && e is not EntityPlayer && e.GetBehavior<EntityBehaviorTaskAI>()?.TaskManager.AllTasks.Any(t => t is AiTaskMeleeAttack or AiTaskMeleeAttackR or AiTaskThrowAtEntity or AiTaskShootAtEntityR) == true;
-    Entity[] dangers = []; int baffled; bool shut; float alight; // shut in, and at work on the way out: that isn't forgotten over a meal
+    Entity[] dangers = []; int lost; Vec3d? strayed; int baffled; bool shut; float alight; // shut in, and at work on the way out: that isn't forgotten over a meal
     bool Beyond(BlockPos at) => Place is { } p && Places.Beyond(p, at, entity.Pos.AsBlockPos);
     void Offer(ref Act? best, Act a) { if (a.Name == "sleeping" && Woken()) return; if (a.Name == "sleeping" && dangers.Any(d => Beasts.Comes(d) is > 0 and var comes && Math.Abs(d.Pos.Y - a.At.Y) < 6 && d.Pos.DistanceTo(a.At) < comes + 10)) a.Worth *= .02f; /* nobody lies down where a bear would have them up again */ if (a.Reach < 50 && a.Name != "fighting") foreach (var d in dangers) { double q = d.Pos.DistanceTo(a.At); if (q < 25) a.Worth *= (float)(.02 + .98 * q * q * q * q / 390625); } if (a.Reach < 50 && a.Name is not ("fighting" or Refuge_)) a.Worth /= 1 + Scars(a.At); if (abode != null && a.Reach < 50 && a.Prey == null && a.Name is not ("fighting" or Refuge_ or "going home" or "going foraging" or "exploring" or "going to the wood" or "going for reeds" or "going for clay" or "going for ore")) // those have it in already
         {
@@ -113,9 +119,10 @@ public partial class AiTaskLive : AiTaskBase
         // under a low eave, with a bank all round: bend down and come out from under it
         if (baffled >= 3 && Footing.Duck(here, entity.Pos.Dimension) is { } clear) { entity.Pos.SetPos(clear.ToVec3d().Add(.5, .01, .5)); entity.Pos.Motion.Set(0, 0, 0); baffled = 0; here = entity.Pos.XYZ; }
         // shut in: get to work on the way out
+        if (lost >= 4) { lost = 0; if (Place != null) { Footing.Maroon(here.AsBlockPos); shut = true; } }
         if (shut = (shut || baffled >= 4 || Places.Home(here.AsBlockPos) != null) && Footing.ShutIn(here.AsBlockPos))
         {
-            if (Footing.Next(here.AsBlockPos, Soft, p => Around.Free(p, entity.EntityId)) is not var (work, earth, stand)) { }
+            if (Footing.Next(here.AsBlockPos, Soft, p => Around.Free(p, entity.EntityId)) is not var (work, earth, stand)) { if (Footing.Way(here.AsBlockPos) is { } on) Offer(ref best, new("finding a way down", 60, on.ToVec3d().Add(.5, 0, .5), .9f, .3f, "", null)); }
             else if (work.Jump != null) Offer(ref best, new(entity.Pos.HorDistanceTo(stand.ToVec3d().Add(.5, 0, .5)) < .8 ? "jumping down" : "piling up steps", 60, (entity.Pos.HorDistanceTo(stand.ToVec3d().Add(.5, 0, .5)) < .8 ? work.At : stand).ToVec3d().Add(.5, 0, .5), .6f, .5f, "", () => Footing.Forget()));
             else Offer(ref best, new(work.Cut ? "digging out" : "piling up steps", 60, stand.ToVec3d().Add(.5, 0, .5), 1.2f, work.Cut && Footing.Rock(work.At) ? (Breaks(world.BlockAccessor.GetBlock(work.At)) ? Hewing(world.BlockAccessor.GetBlock(work.At)) : 120 /* battered away with a loose stone: slow, but nobody is walled in for good */) * body.Slow("quarrying") : 5, "gather", () => { bool rock = work.Cut && Footing.Rock(work.At); if (rock && Breaks(world.BlockAccessor.GetBlock(work.At))) Wear(Pickaxe); if (rock || Soft(earth ?? work.At)) Footing.Do(work, earth); baffled = Footing.ShutIn(entity.Pos.AsBlockPos) ? 4 : 0; }, work.At));
         }
@@ -420,7 +427,7 @@ public partial class AiTaskLive : AiTaskBase
     {
         there = failed = again = false; clock = set = 0; aside = turned = 0; here_ = entity.Pos.XYZ; stage++; body.Doing = act!.Name.Replace(' ', '-'); if (act.Take != null) Around.Take(act.Take, entity.EntityId, 45000);
         if (Close()) { Arrive(); return; }
-        if (act.Reach < 50 && act.Name is not ("digging out" or "piling up steps" or "jumping down") && Footing.Trap(entity.Pos.AsBlockPos, act.At.AsBlockPos)) { failed = true; why = "no way back"; return; }
+        if (act.Reach < 50 && act.Name is not ("digging out" or "piling up steps" or "jumping down" or "finding a way down") && Footing.Trap(entity.Pos.AsBlockPos, act.At.AsBlockPos)) { failed = true; why = "no way back"; return; }
         Go();
     }
     /// <summary>Sets off for the place. Someone who gets caught on the way looks for another way from where they are, as long as they are still getting somewhere.</summary>
@@ -479,8 +486,8 @@ public partial class AiTaskLive : AiTaskBase
         }
         if (!there) { if (failed || clock > 45 + 1.2f * aimed.DistanceTo(here_)) { if (!failed) baffled++; End(failed ? why : "took too long"); Give(); return false; } if (Close()) Arrive(); else if (again) { again = false; Go(); } return true; }
         if (act.Name == "sleeping" && !body.Asleep) return false;
-        if (act.Until?.Invoke() == true) { End("over"); return false; } if (act.Reach < 50 && act.Name is not ("digging out" or "piling up steps" or "jumping down") && here_.DistanceTo(entity.Pos.XYZ) > 6) baffled = 0; if (clock < act.Seconds) return true;
-        act.Done?.Invoke(); End("done"); if (act.Reach < 50 && baffled > 0 && act.Name is not ("digging out" or "piling up steps" or "jumping down")) baffled--; return false;
+        if (act.Until?.Invoke() == true) { End("over"); return false; } if (act.Reach < 50 && act.Name is not ("digging out" or "piling up steps" or "jumping down" or "finding a way down") && here_.DistanceTo(entity.Pos.XYZ) > 6) baffled = 0; if (clock < act.Seconds) return true;
+        act.Done?.Invoke(); End("done"); if (act.Reach < 50 && baffled > 0 && act.Name is not ("digging out" or "piling up steps" or "jumping down" or "finding a way down")) baffled--; return false;
     }
     // one place nobody can get to says something about the ground right around it
     static BlockPos Ground(BlockPos p) => new(p.X >> 2, p.Y >> 2, p.Z >> 2, p.dimension + 100);
@@ -492,6 +499,9 @@ public partial class AiTaskLive : AiTaskBase
         double now = world.Calendar.TotalHours; foreach (var d in dangers) if (Beasts.Comes(d) is > 0 and var comes) { if (d.Pos.DistanceTo(home.Centre.ToVec3d()) > comes + 12) home.Lairs[d.EntityId] = (d.Pos.XYZ, comes, now + 36); else home.Lairs.Remove(d.EntityId); }
         foreach (var (id, l) in home.Lairs.ToList()) if (l.until < now || l.at.DistanceTo(here) < 24 && !dangers.Any(d => d.EntityId == id) && world.GetEntityById(id)?.Pos.DistanceTo(l.at) is null or > 8) home.Lairs.Remove(id);
     }
+    /// <summary>For the test: where they are off to, and what became of the last thing they tried.</summary>
+    public string Bound(Vec3d o) => $"to {(act == null ? "nowhere" : $"{act.At.X - o.X:0},{act.At.Y - o.Y:0},{act.At.Z - o.Z:0}")} by {(aimed == null ? "" : $"{pathTraverser.CurrentTarget?.X - o.X:0},{pathTraverser.CurrentTarget?.Z - o.Z:0}")} turned {turned}, last {last}";
+    string last = "";
     bool Hopeless(BlockPos p) => Lair(p) || Math.Abs(p.Y - entity.Pos.Y) >= 5 && Around.Sheer(p) || hopeless.TryGetValue(p, out long t) && t > world.ElapsedMilliseconds || hopeless.TryGetValue(Ground(p), out t) && t > world.ElapsedMilliseconds;
     /// <summary>How much of the distance they would like from a beast they keep to. Somebody starving will creep past it sooner than lie down and die on the wrong side.</summary>
     public static float Dread(Entity e) => e.GetBehavior<EntityBehaviorHunger>() is { } h ? GameMath.Clamp(h.Saturation / h.MaxSaturation / .25f, .4f, 1) : 1;
@@ -502,7 +512,7 @@ public partial class AiTaskLive : AiTaskBase
         var at = entity.Pos.XYZ; if (held == null || at.DistanceTo(held) > .8) { held = at; tries = 0; return; } if (++tries < 12) return; tries = 0;
         if (Footing.Elbow(at, entity.Pos.Dimension) is not { } free) return; Ends["wriggled out"] = Ends.GetValueOrDefault("wriggled out") + 1; entity.Pos.SetPos(free); entity.Pos.Motion.Set(0, 0, 0); hopeless.Clear(); baffled = 0;
     }
-    void Give() { if (act == null) return; if (!there && act.Reach < 50) Wriggle(); if (act.Prey != null) missed[act.Prey.EntityId] = world.ElapsedMilliseconds + 90000; /* it walks about, so its spot says nothing */ if (act.Name is "digging out" or "piling up steps" or "jumping down") { hopeless[act.At.AsBlockPos] = world.ElapsedMilliseconds + 3000; return; } if (why == "no way there" && Math.Abs(act.At.Y - entity.Pos.Y) >= 5) Around.Beaten(act.At.AsBlockPos); if (why == "no way there" && act.Search > 0 && Place is { } home && home.Lodes.Keys.Any(k => k.DistanceTo(act.At.AsBlockPos) < 1.5)) foreach (var l in home.Lodes.Where(l => l.Key.DistanceTo(act.At.AsBlockPos) < 7).Select(l => l.Key).ToList()) home.Lodes.Remove(l); /* nobody else need try that one, until somebody has stood near it */ if (why == "no way there" && act.Take != null) hopeless[Ground(act.At.AsBlockPos)] = world.ElapsedMilliseconds + 90000; hopeless[act.At.AsBlockPos] = world.ElapsedMilliseconds + (act.Take != null ? 240000 : why == "a beast in the way" ? 90000 : 20000); if (hopeless.Count > 200) foreach (var k in hopeless.Where(h => h.Value < world.ElapsedMilliseconds).Select(h => h.Key).ToList()) hopeless.Remove(k); }
+    void Give() { if (act == null) return; if (!there && act.Reach < 50) Wriggle(); if (act.Prey != null) missed[act.Prey.EntityId] = world.ElapsedMilliseconds + 90000; /* it walks about, so its spot says nothing */ if (act.Name is "digging out" or "piling up steps" or "jumping down" or "finding a way down") { hopeless[act.At.AsBlockPos] = world.ElapsedMilliseconds + 3000; return; } if (why == "no way there" && Math.Abs(act.At.Y - entity.Pos.Y) >= 5) Around.Beaten(act.At.AsBlockPos); if (why == "no way there" && act.Search > 0 && Place is { } home && home.Lodes.Keys.Any(k => k.DistanceTo(act.At.AsBlockPos) < 1.5)) foreach (var l in home.Lodes.Where(l => l.Key.DistanceTo(act.At.AsBlockPos) < 7).Select(l => l.Key).ToList()) home.Lodes.Remove(l); /* nobody else need try that one, until somebody has stood near it */ if (why == "no way there" && act.Take != null) hopeless[Ground(act.At.AsBlockPos)] = world.ElapsedMilliseconds + 90000; hopeless[act.At.AsBlockPos] = world.ElapsedMilliseconds + (act.Take != null ? 240000 : why == "a beast in the way" ? 90000 : 20000); if (hopeless.Count > 200) foreach (var k in hopeless.Where(h => h.Value < world.ElapsedMilliseconds).Select(h => h.Key).ToList()) hopeless.Remove(k); }
     // chased off: that is no place to go back to for a while
     public override void FinishExecute(bool cancelled) { if (cancelled && act != null) { if (act.Take != null) hopeless[act.Take] = world.ElapsedMilliseconds + 240000; if (act.Reach < 50 && act.Name is not ("sleeping" or "warming up" or "going home" or "feeding the fire" or Refuge_) && !dangers.Any(d => d.Pos.DistanceTo(entity.Pos.XYZ) < 30 && d.Pos.DistanceTo(act.At) > 30) /* what lies well away from it is as good a place as before */) hopeless[act.At.AsBlockPos] = hopeless[Ground(act.At.AsBlockPos)] = world.ElapsedMilliseconds + 240000; End("broken off"); } base.FinishExecute(cancelled); stage++; body.Asleep = body.Resting = false; pathTraverser.Stop(); Play(""); playing = null; }
 }

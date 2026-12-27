@@ -40,7 +40,8 @@ public class Footing(ICoreAPI api)
     /// <summary>Everywhere that can be walked to from here, if that is so little that whoever is there is shut in. Null where there is room.</summary>
     public HashSet<BlockPos>? Pocket(BlockPos from)
     {
-        long now = api.World.ElapsedMilliseconds; if (known.TryGetValue(from, out var k) && k.until > now) return k.cells;
+        long now = api.World.ElapsedMilliseconds; maroon.RemoveAll(m => m.until <= now); if (maroon.FindIndex(m => m.cells.Contains(from)) is >= 0 and var i) { if (maroon[i].fresh <= now) maroon[i] = (maroon[i].until, now + 40000, Flood(from, Isle, null, true)); return maroon[i].cells; }
+        if (known.TryGetValue(from, out var k) && k.until > now) return k.cells;
         if (known.Count > 400) foreach (var old in known.Where(x => x.Value.until <= now).Select(x => x.Key).ToList()) known.Remove(old);
         pools.RemoveAll(p => p.until <= now); foreach (var p in pools) if (p.cells.Contains(from)) return p.cells; // whoever else is down there is in the same hole
         // near a village the question is whether they can get home, for a cave may be as big as you like
@@ -49,6 +50,25 @@ public class Footing(ICoreAPI api)
         while (open.Count > 0 && cells != null) foreach (var n in Steps(open.Dequeue())) if (cells.Add(n)) { if (cells.Count >= most || home == null && Ba.GetTerrainMapheightAt(n) <= n.Y + 1 && ++sky >= Roomy /* a cave may be as big as it likes: what counts as room is ground under the sky */ || home != null && home.Contains(n) || Ba.GetChunkAtBlockPos(n) == null) { cells = null; break; } open.Enqueue(n); }
         known[from.Copy()] = (now + 20000, cells); if (cells != null) pools.Add((now + 20000, cells)); return cells;
     }
+    // tops of cliffs and the like: far too big to look shut in, but with no way down that anybody has found
+    const int Isle = 4000; readonly List<(long until, long fresh, HashSet<BlockPos> cells)> maroon = [];
+    HashSet<BlockPos> Flood(BlockPos from, int most, HashSet<BlockPos>? until = null, bool back = false)
+    {
+        var all = new HashSet<BlockPos> { from.Copy() }; var open = new Queue<BlockPos>(); open.Enqueue(from.Copy());
+        while (open.Count > 0 && all.Count < most) { var c = open.Dequeue(); foreach (var n in Steps(c)) if (Ba.GetChunkAtBlockPos(n) != null && !(back && n.Y < c.Y - 1 /* only where they can come back up */) && all.Add(n)) { if (until?.Contains(n) == true) return all; open.Enqueue(n); } }
+        return all;
+    }
+    /// <summary>For somebody who has tried again and again to get anywhere from here and can't. From then on the way off is looked for as it is from the bottom of a hole.</summary>
+    public void Maroon(BlockPos me) { long now = api.World.ElapsedMilliseconds; if (Foot(me) is { } at && !maroon.Any(m => m.cells.Contains(at))) maroon.Add((now + 3000000, now + 40000, Flood(at, Isle, null, true))); }
+    /// <summary>Where a way off turns out to be there after all, only too long and winding to be seen from up here: a spot some paces further along it.</summary>
+    public BlockPos? Way(BlockPos me)
+    {
+        if (plan is not { work.Count: 0 } p || goal == null || Foot(me) is not { } at || !maroon.Any(m => m.cells.Contains(at))) return null;
+        var from = new Dictionary<BlockPos, BlockPos> { [at] = at }; var open = new Queue<BlockPos>(); open.Enqueue(at);
+        while (open.Count > 0 && from.Count < 20000 && !from.ContainsKey(goal)) { var c = open.Dequeue(); foreach (var n in Steps(c)) if (from.TryAdd(n, c)) open.Enqueue(n); }
+        if (!from.ContainsKey(goal)) { Looked += $", not reached among {from.Count}"; return null; } var way = new List<BlockPos>(); for (var c = goal; !c.Equals(at); c = from[c]) way.Add(c); return way.Count == 0 ? null : way[Math.Max(0, way.Count - 8)];
+    }
+    BlockPos? goal;
     /// <summary>All the ground round here that can be walked to and back again without a climb or a drop.</summary>
     public HashSet<BlockPos> Ground(BlockPos from, int far)
     {
@@ -109,7 +129,7 @@ public class Footing(ICoreAPI api)
     {
         long now = api.World.ElapsedMilliseconds; plans.RemoveAll(p => p.until <= now); if (plan?.cells.Contains(at) != true && plans.Any(p => p.cells.Contains(at))) plan = plans.First(p => p.cells.Contains(at)); // more than one hole can have somebody in it
         if (plan is { } old && old.until > api.World.ElapsedMilliseconds && old.cells.Contains(at)) return (old.cells, old.work, old.columns);
-        none.RemoveAll(n => n.until <= api.World.ElapsedMilliseconds); if (none.Any(n => n.at.Contains(at))) return null; var dead = new HashSet<BlockPos>(); bool Room_(BlockPos c) { if (dead.Contains(c)) return false; if (Pocket(c) is not { } q) return true; dead.UnionWith(q); return false; }
+        none.RemoveAll(n => n.until <= api.World.ElapsedMilliseconds); if (none.Any(n => n.at.Contains(at))) return null; var dead = new HashSet<BlockPos>(); bool isle = maroon.Any(m => m.cells == cells); bool Room_(BlockPos c) { if (dead.Contains(c)) return false; if (isle) { /* anywhere with room, from where nobody ends up back here */ var there = Flood(c, 3000, cells); if (there.Count >= 3000 && !there.Overlaps(cells)) return true; dead.UnionWith(there); return false; } if (Pocket(c) is not { } q) return true; dead.UnionWith(q); return false; }
         var kind = new Dictionary<BlockPos, int>(); int Kind(BlockPos p) { if (!kind.TryGetValue(p, out int k)) kind[p.Copy()] = k = Open(p) ? 0 : soft(p) ? 1 : Rock(p) ? 3 : 2; return k; }
         var best = cells.ToDictionary(c => c, _ => 0f); var from = new Dictionary<BlockPos, (BlockPos c, List<Piece> work)>(); var open = new PriorityQueue<BlockPos, float>(); foreach (var c in cells) open.Enqueue(c, 0); BlockPos? goal = null; var done = new HashSet<BlockPos>();
         while (goal == null && open.Count > 0 && done.Count < 30000)
@@ -129,8 +149,8 @@ public class Footing(ICoreAPI api)
                 if (best.TryGetValue(n, out float was) && was <= cost) continue; best[n] = cost; from[n] = (c, work); open.Enqueue(n, cost);
             }
         }
-        Looked = $"{done.Count} looked at, highest {done.Max(d => d.Y)}, cost {done.Max(d => best[d]):0.0}, goal {goal}, from {cells.Count} spots"; if (goal == null) { none.Add((api.World.ElapsedMilliseconds + 1200000, cells)); return null; } var all = new List<Piece>(); var columns = new HashSet<(int, int)>(); root = goal; for (var c = goal; from.TryGetValue(c, out var step); c = step.c) { all.InsertRange(0, step.work); columns.Add((c.X, c.Z)); columns.Add((step.c.X, step.c.Z)); root = step.c; }
-        plan = (now + 15000, cells, all, columns); plans.RemoveAll(p => p.cells.Contains(at)); plans.Add(plan.Value); return (cells, all, columns);
+        Looked = $"{done.Count} looked at, highest {done.Max(d => d.Y)}, cost {done.Max(d => best[d]):0.0}, goal {goal}, from {cells.Count} spots"; if (goal == null) { maroon.RemoveAll(m => m.cells == cells); none.Add((api.World.ElapsedMilliseconds + 1200000, cells)); return null; } var all = new List<Piece>(); var columns = new HashSet<(int, int)>(); root = goal; for (var c = goal; from.TryGetValue(c, out var step); c = step.c) { all.InsertRange(0, step.work); columns.Add((c.X, c.Z)); columns.Add((step.c.X, step.c.Z)); root = step.c; }
+        this.goal = goal; plan = (now + (isle ? 40000 : 15000), cells, all, columns); plans.RemoveAll(p => p.cells.Contains(at)); plans.Add(plan.Value); return (cells, all, columns);
     }
     /// <summary>For somebody who is shut in: what to do next, where to stand for it, and the earth to use if any is needed.</summary>
     public (Piece work, BlockPos? earth, BlockPos stand)? Next(BlockPos me, System.Func<BlockPos, bool> soft, System.Func<BlockPos, bool> clear)
@@ -168,7 +188,7 @@ public class Footing(ICoreAPI api)
         while (open.Count > 0) { var c = open.Dequeue(); if (c.Equals(to)) return true; foreach (var n in Steps(c)) if (cells.Contains(n) && seen.Add(n)) open.Enqueue(n); } return false;
     }
     /// <summary>For the test: the work that is left.</summary>
-    public string Tell(Vec3d o) => plan is not { } p ? Looked : Looked + ", left: " + string.Join(" ", p.work.Select(w => $"{(w.Jump != null ? "jump" : w.Cut ? "cut" : "pile")} {w.At.X - o.X:0},{w.At.Y - o.Y:0},{w.At.Z - o.Z:0}"));
+    public string Tell(Vec3d o) => $"{maroon.Count} cut off; " + (plan is not { } p ? Looked : Looked + ", left: " + string.Join(" ", p.work.Select(w => $"{(w.Jump != null ? "jump" : w.Cut ? "cut" : "pile")} {w.At.X - o.X:0},{w.At.Y - o.Y:0},{w.At.Z - o.Z:0}")));
     public bool ShutIn(BlockPos me) => Foot(me) is { } at && Pocket(at) != null;
     void Cut(BlockPos p) { var up = p.UpCopy(); if (Ba.GetBlock(up).Id != 0 && Open(up)) Ba.BreakBlock(up, null); Ba.SetBlock(0, p); Ba.TriggerNeighbourBlockUpdate(p); }
     /// <summary>Anybody standing where the earth goes ends up on top of it.</summary>
@@ -179,5 +199,5 @@ public class Footing(ICoreAPI api)
     }
     readonly List<(long until, BlockPos at)> barren = []; // where there was no earth to be had, so that the way out has to be cut
     readonly List<(long until, HashSet<BlockPos> cells)> pools = [];
-    public void Forget() { known.Clear(); pools.Clear(); plans.Clear(); plan = null; }
+    public void Forget() { known.Clear(); pools.Clear(); for (int i = 0; i < maroon.Count; i++) maroon[i] = (maroon[i].until, 0, maroon[i].cells); plans.Clear(); plan = null; }
 }
