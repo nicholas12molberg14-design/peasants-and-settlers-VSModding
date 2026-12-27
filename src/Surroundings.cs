@@ -37,6 +37,8 @@ public class Surroundings(ICoreServerAPI api, Tools tools, Fields fields)
     public static float Eaten(CollectibleObject c) => c.NutritionProps is { Satiety: > 0, FoodCategory: not EnumFoodCategory.NoNutrition } n ? n.Satiety : Cooked(c)?.satiety * .8f ?? 0;
     /// <summary>How many hours it keeps.</summary>
     public static float Lasts(CollectibleObject c) => c.TransitionableProps?.Where(t => t.Type == EnumTransitionType.Perish).Select(t => t.FreshHours.avg).DefaultIfEmpty(9999).Min() ?? 9999;
+    /// <summary>A bed of reeds cut above the root can be cut again within the week, for years. Seven cuttings on, the root would have been a poor meal to swap for them, so nobody who knows reeds digs them up.</summary>
+    static bool Bed(Block b) => b is BlockReeds;
     static Block? Stub(IWorldAccessor w, Block b) => b is BlockReeds && b.Variant["state"] == "normal" ? w.GetBlock(b.CodeWithVariants(["habitat", "state"], ["land", "harvested"])) : null;
     public Block? Stub(Block b) => Stub(api.World, b);
     Gives Read(Block b, Item? tool)
@@ -51,8 +53,12 @@ public class Surroundings(ICoreServerAPI api, Tools tools, Fields fields)
         float speed = tool?.MiningSpeed != null && tool.MiningSpeed.TryGetValue(b.BlockMaterial, out float sp) ? Math.Max(1, sp) : 1;
         // a whole tree comes down with an axe; how much wood is in it shows only by looking at the tree
         if (tool is ItemAxe && b is BlockLog && b.Variant["type"] == "grown") return new(0, Burn(b.Drops?.FirstOrDefault()?.ResolvedItemstack?.Collectible), b.Resistance / speed, null, false, 0, null, true, 6);
-        // reeds: tear one out and the root stays behind; cut it, and the root can be dug
-        if (tool?.Tool == EnumTool.Knife && Stub(b) is { } stub && Read(stub, null) is { Satiety: > 0 } root) return root with { Work = root.Work + 1.5f, Root = true };
+        // reeds are cut with a blade and left standing on their roots. Torn out by hand they would be gone for good
+        if (Bed(b))
+        {
+            if (tool?.Tool != EnumTool.Knife || Stub(b) == null || b.Drops?.FirstOrDefault(d => d.ResolvedItemstack != null) is not { } top) return default; int many = Math.Max(1, (int)(top.Quantity.avg * top.ResolvedItemstack.StackSize)), of = Goods.Of(top.ResolvedItemstack.Collectible);
+            return of < 0 ? default : new(0, 0, .5f + b.Resistance * 2 / speed, null, false, of == Goods.Straw ? many : 0, Root: true, Lode: of == Goods.Reed ? of : 0, Much: of == Goods.Reed ? many : 0);
+        }
         // loose, soft, growing things only: nothing placed, nothing that needs a tool
         if (b.RequiredMiningTier > 0 || b.Resistance > 2 || b.Variant["type"] == "placed" || b.EntityClass != null && b is not BlockReeds) return default;
         if (b.BlockMaterial is not (EnumBlockMaterial.Plant or EnumBlockMaterial.Leaves) && !b.Code.Path.StartsWith("loose")) return default;
@@ -82,6 +88,7 @@ public class Surroundings(ICoreServerAPI api, Tools tools, Fields fields)
             {
                 p.Y = y; var b = ba.GetBlock(p); if (b.Id == 0) continue; if (b is not BlockReeds && ba.GetBlock(p, BlockLayersAccess.Fluid).IsLiquid()) continue; // nobody dives for it
                 if (y >= top - 1 && y <= top + 1 && s.Grit.Count < 6 && Sys != null && ba.GetBlock(p.UpCopy()) is { Replaceable: >= 6000 } && Sys.Metal.Grit(b) > 0) { s.Grit.Add(p.Copy()); continue; }
+                if (b is BlockReeds) { if (Of(b, Knives[0]).Work > 0) { s.Things.Add(p.Copy()); if (Of(b, Knives[0]).Lode == Goods.Reed && s.Lodes.Count(l => l.good == Goods.Reed) < 3) s.Lodes.Add((p.Copy(), Goods.Reed)); } continue; }
                 if (Of(b).Lode is > 0 and var lode) { if (s.Lodes.Count < 24 && ba.GetBlock(p.UpCopy()).Replaceable >= 6000) { s.Lodes.Add((p.Copy(), lode)); s.Things.Add(p.Copy()); } continue; }
                 if (Any(b)) { if (b is not BlockLog || ba.GetBlock(p.DownCopy()) is { BlockMaterial: EnumBlockMaterial.Soil or EnumBlockMaterial.Gravel or EnumBlockMaterial.Sand or EnumBlockMaterial.Stone }) { s.Things.Add(p.Copy()); if (b is BlockLog && b.Variant["type"] == "grown" && s.Lodes.Count(l => l.good == Goods.Log) < 3) s.Lodes.Add((p.Copy(), Goods.Log)); if (Of(b).Stone != null && s.Lodes.Count(l => l.good == Goods.Stone) < 2) s.Lodes.Add((p.Copy(), Goods.Stone)); } } else if (b.HasBehavior<BlockBehaviorHeatSource>() || b is BlockFirepit) { if (Sys?.Places.All.Any(k => k.Works.Any(w => w is Smithy m && m.Fire.Equals(p))) != true) s.Fires.Add(p.Copy()); }
             }

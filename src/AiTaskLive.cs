@@ -23,7 +23,7 @@ public class Act(string name, float worth, Vec3d at, float reach, float seconds,
 /// <summary>There is no schedule. Whenever somebody is free they weigh what is in reach by what it would do for them against the time it takes, and do the best of it.</summary>
 public partial class AiTaskLive : AiTaskBase
 {
-    const float BlocksPerSecond = 2.2f, Pace = .022f, Reserve = 1100, FuelValue = .22f, Corner = .35f, Striking = 18, Future = .045f; // Corner: how near each turn of a path has to be passed; more and they cut into hillsides
+    const float BlocksPerSecond = 2.2f, Pace = .022f, Reserve = 1100, FuelValue = .22f, Corner = .35f, Striking = 18, Future = .07f; // Corner: how near each turn of a path has to be passed; more and they cut into hillsides
     readonly EntityBehaviorBody body; Act? act; bool there, failed, again; float clock, wary; int stage; string? playing;
     readonly Dictionary<BlockPos, long> hopeless = []; string why = ""; Vec3d from = new(), here_ = new(), aimed = new(); float set;
     /// <summary>How things people tried have ended, for the test and for finding out why somebody is stuck.</summary>
@@ -45,8 +45,8 @@ public partial class AiTaskLive : AiTaskBase
     bool Room(ItemStack s, out ItemSlot? drop)
     {
         drop = null; var inv = entity.GetBehavior<EntityBehaviorVillagerInv>()?.Inventory; if (inv == null) return false;
-        if (inv.Any(x => x.Empty || x.Itemstack.Collectible == s.Collectible && x.StackSize < s.Collectible.MaxStackSize)) return true;
-        drop = inv.MinBy(x => Keep(x.Itemstack)); return drop != null && Keep(s) > 1.3f * Keep(drop.Itemstack);
+        if (inv.Any(x => x.Empty && x is not Pocket { Open: false } || !x.Empty && x.Itemstack.Collectible == s.Collectible && x.StackSize < s.Collectible.MaxStackSize)) return true;
+        drop = inv.Where(x => !x.Empty).MinBy(x => Keep(x.Itemstack)); return drop != null && Keep(s) > 1.3f * Keep(drop.Itemstack);
     }
     List<Item> Held => Pack.Select(s => s.Itemstack.Collectible).OfType<Item>().Where(i => i.Tool != null).Distinct().ToList();
     Making? Strikes(EnumTool kind, CollectibleObject stone) => Tools.All.Find(m => m.Kind == kind && m.Stone == stone);
@@ -146,7 +146,7 @@ public partial class AiTaskLive : AiTaskBase
 
         if (place != null)
         {
-            Forge(ref best, place, here, dark, GameMath.Clamp(.1f + full * 2.2f, .1f, 1) * (1 - .75f * place.Short)); Toil(ref best, place, here, dark); Afar(ref best, place, here, dark); stickWorth = Math.Max(stickWorth, want[Goods.Stick]); strawWorth = Math.Max(strawWorth, want[Goods.Straw]); want[Goods.Stick] = stickWorth; want[Goods.Straw] = strawWorth; Store(ref best, place, full, food, raw); Talk(ref best, place); Watch(ref best, place, dark); Replant(ref best, place);
+            Forge(ref best, place, here, dark, GameMath.Clamp(.1f + full * 2.2f, .1f, 1) * (1 - .75f * place.Short)); Toil(ref best, place, here, dark); Stuff(ref best, place); Afar(ref best, place, here, dark); stickWorth = Math.Max(stickWorth, want[Goods.Stick]); strawWorth = Math.Max(strawWorth, want[Goods.Straw]); want[Goods.Stick] = stickWorth; want[Goods.Straw] = strawWorth; Store(ref best, place, full, food, raw); Talk(ref best, place); Watch(ref best, place, dark); Replant(ref best, place);
             // a dry bed with a roof over it, if it is warmer there than by the fire
             if (body.Tired > .3f && Places.Bed(place, body) is { } mine && !Hopeless(mine)) { var spot = mine.ToVec3d().Add(.5, 0, .5); Offer(ref best, new("sleeping", Sleepy(dark) * (body.FeltAt(spot) > 5 ? 1.45f : .7f), spot, .8f, 600, "sleep", null) { Until = Woken }); }
         }
@@ -217,7 +217,7 @@ public partial class AiTaskLive : AiTaskBase
             int hoe = plant.Tilled && !spot.Tilled && !held.Any(t => t.Tool == EnumTool.Hoe) ? lacking.FindIndex(m => m.Kind == EnumTool.Hoe) : -1; if (hoe >= 0) { would[hoe] = Math.Max(would[hoe], sv); continue; } if (plant.Tilled && !spot.Tilled && !held.Any(t => t.Tool == EnumTool.Hoe)) continue;
             Offer(ref best, new(plant.Tilled ? "sowing" : "planting", sv / body.Slow("growing"), spot.Pos.ToVec3d().Add(.5, 0, .5), 2.2f, (plant.Tilled && !spot.Tilled ? 5 : 2.5f) * body.Slow("growing"), "gather", () => Sow(spot, plant, slot), spot.Pos));
         }
-        if (near != null) Offer(ref best, new(gives.Tree ? "felling a tree" : gives.FoodCode != null && gives.Satiety * foodWorth > gives.BurnSeconds * 3.5f * freshWorth ? "gathering food" : gives.Lode == Goods.Clay ? "digging clay" : gives.Lode == Goods.Ore ? "picking up ore" : gives.Straw > 0 ? "pulling grass" : "gathering wood", bw, near.ToVec3d().Add(.5, 0, .5), 2.4f, gives.Work, gives.Tree ? "work" : "gather", () => Pick(near), near));
+        if (near != null) Offer(ref best, new(gives.Tree ? "felling a tree" : gives.FoodCode != null && gives.Satiety * foodWorth > gives.BurnSeconds * 3.5f * freshWorth ? "gathering food" : gives.Lode == Goods.Clay ? "digging clay" : gives.Lode == Goods.Ore ? "picking up ore" : gives.Lode == Goods.Reed ? "cutting reeds" : gives.Straw > 0 ? "pulling grass" : "gathering wood", bw, near.ToVec3d().Add(.5, 0, .5), 2.4f, gives.Work, gives.Tree ? "work" : "gather", () => Pick(near), near));
         if (place != null && place.Threat(cal.TotalDays) + body.Fear * 2 is > .2f and var scared) for (int k = 0; k < would.Length; k++) if (Game.Flies(lacking[k].Tool) != null) would[k] = Math.Max(would[k], bw + 1 + 1.5f * Math.Min(4, scared));
         if (place != null) for (int k = 0; k < would.Length; k++) if (lacking[k].Kind == EnumTool.Axe) would[k] = Math.Max(would[k], felling);
         // ---- a tool is worth what it would add to the next stretch of work, against the time it takes to find a stone and strike it
@@ -313,7 +313,7 @@ public partial class AiTaskLive : AiTaskBase
         if (g.Tree) { foreach (var q in ((ItemAxe)with!).FindTree(world, p, out _, out _)) { bool log = ba.GetBlock(q) is BlockLog; ba.BreakBlock(q, null); if (log && tool is { Empty: false }) with.DamageItem(world, entity, tool); } body.Practise(Woodcraft.Craft, 2); if (Place is { } mine && mine.Wood == null && p.DistanceTo(mine.Centre) is > 26 and < 64) mine.Wood = p.Copy(); return; }
         tool?.Itemstack.Collectible.DamageItem(world, entity, tool);
         if (g.Root && Around.Stub(ba.GetBlock(p)) is { } stub) { ba.BreakBlock(p, null); ba.SetBlock(stub.Id, p); }
-        if (g.Fruits) ba.GetBlock(p).GetBEBehavior<BEBehaviorFruitingBush>(p)?.ConsumeOnePortion(entity); else { ba.BreakBlock(p, null); if (g.Straw > 0 && world.GetItem(new AssetLocation("game:drygrass")) is { } stalk) world.SpawnItemEntity(new ItemStack(stalk, g.Straw), p.ToVec3d().Add(.5, .3, .5)); }
+        else if (g.Fruits) ba.GetBlock(p).GetBEBehavior<BEBehaviorFruitingBush>(p)?.ConsumeOnePortion(entity); else { ba.BreakBlock(p, null); if (g.Straw > 0 && world.GetItem(new AssetLocation("game:drygrass")) is { } stalk) world.SpawnItemEntity(new ItemStack(stalk, g.Straw), p.ToVec3d().Add(.5, .3, .5)); }
         Sweep(p.ToVec3d().Add(.5, .5, .5));
     }
     /// <summary>Strikes a stone into a tool and ties it to a stick. Unsure hands break the stone about half the time; doing it, or watching, makes them surer.</summary>
@@ -387,7 +387,7 @@ public partial class AiTaskLive : AiTaskBase
     public static double Took; public static int Thoughts;
     public override void StartExecute()
     {
-        there = failed = again = false; clock = set = 0; aside = 0; here_ = entity.Pos.XYZ; stage++; body.Doing = act!.Name.Replace(' ', '-'); if (act.Take != null) Around.Take(act.Take, entity.EntityId, 45000);
+        there = failed = again = false; clock = set = 0; aside = turned = 0; here_ = entity.Pos.XYZ; stage++; body.Doing = act!.Name.Replace(' ', '-'); if (act.Take != null) Around.Take(act.Take, entity.EntityId, 45000);
         if (Close()) { Arrive(); return; }
         if (act.Reach < 50 && act.Name is not ("digging out" or "piling up steps" or "jumping down") && Footing.Trap(entity.Pos.AsBlockPos, act.At.AsBlockPos)) { failed = true; why = "no way back"; return; }
         Go();
@@ -396,9 +396,20 @@ public partial class AiTaskLive : AiTaskBase
     void Go()
     {
         if (act!.Name == "jumping down") { int now = ++stage; fresh = false; pathTraverser.WalkTowards(act.At.Clone(), Pace, .3f, () => { }, () => { if (now == stage && !there && !Close(1)) { failed = true; why = "stuck"; } }); return; }
-        int mine = ++stage; fresh = true; from = entity.Pos.XYZ; aimed = act!.At.Clone(); bool run = act.Name == Refuge_; Play(run ? "run" : "walk"); bool ok = pathTraverser.NavigateTo_Async(act!.At.Clone(), run ? .042f : Pace, Corner, () => { }, () => { if (mine == stage && !there && !Close(1)) { if (entity.Pos.DistanceTo(from) > 1.5) again = true; else if (aside < 4 && Footing.Beside(entity.Pos.AsBlockPos, world.Rand) is { } step) { aside++; StepAside(step); } else { failed = true; why = $"stuck {(act.At.Y - entity.Pos.Y) switch { > 2 => "below", < -2 => "above", _ => "level with" }} it"; } } }, () => { if (mine == stage) { failed = true; baffled++; why = "no way there"; } }, act.Search + (int)Math.Min(20000, 80 * Math.Max(0, entity.Pos.DistanceTo(act.At) - 25) + 1500 * baffled), act.Reach > 1 ? 2 : 0); if (!ok) { failed = true; why = "could not set off"; }
+        int mine = ++stage; fresh = true; from = entity.Pos.XYZ; aimed = act!.At.Clone(); bool run = act.Name == Refuge_; var leg = Leg(); var goal = leg ?? act.At.Clone(); Play(run ? "run" : "walk"); bool ok = pathTraverser.NavigateTo_Async(goal, run ? .042f : Pace, Corner, () => { if (mine == stage && leg != null) { again = true; turned = 0; } }, () => { if (mine == stage && !there && !Close(1)) { if (entity.Pos.DistanceTo(from) > 1.5) again = true; else if (aside < 4 && Footing.Beside(entity.Pos.AsBlockPos, world.Rand) is { } step) { aside++; StepAside(step); } else { failed = true; why = $"stuck {(act.At.Y - entity.Pos.Y) switch { > 2 => "below", < -2 => "above", _ => "level with" }} it"; } } }, () => { if (mine != stage) return; if (leg != null && ++turned < 7) { again = true; return; } failed = true; baffled++; why = "no way there"; }, (leg != null ? 5000 : act.Search) + (int)Math.Min(20000, 80 * Math.Max(0, entity.Pos.DistanceTo(goal) - 25) + 1500 * baffled), act.Reach > 1 ? 2 : 0); if (!ok) { failed = true; why = "could not set off"; }
     }
-    int aside;
+    /// <summary>Nobody on a long walk knows every step of it before setting out. They make for somewhere they can see on the way, and if there is no getting there, for somewhere more to the side.</summary>
+    Vec3d? Leg()
+    {
+        const float Far = 58, Sees = 40; double dx = act!.At.X - entity.Pos.X, dz = act.At.Z - entity.Pos.Z, far = Math.Sqrt(dx * dx + dz * dz); if (far < Far || act.Prey != null) return null;
+        for (int i = turned; i < 7; i++)
+        {
+            double off = (i + 1) / 2 * .45 * (i % 2 == 0 ? 1 : -1), a = Math.Atan2(dz, dx) + off, r = Sees - 3 * i; var p = new BlockPos((int)(entity.Pos.X + Math.Cos(a) * r), 0, (int)(entity.Pos.Z + Math.Sin(a) * r), entity.Pos.Dimension); if (world.BlockAccessor.GetMapChunkAtBlockPos(p) == null) continue;
+            p.Y = Places.Yard.Ground(p.X, p.Z, p.dimension) + 1; for (int k = 0; k < 9; k++) { var q = p.AddCopy(k % 3 - 1, 0, k / 3 - 1); if (Footing.Stand(q)) { turned = i; return q.ToVec3d().Add(.5, 0, .5); } }
+        }
+        return null;
+    }
+    int aside, turned;
     static readonly System.Reflection.FieldInfo? Route = typeof(WaypointsTraverser).GetField("waypoints", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance); bool fresh;
     /// <summary>The game leaves the first step out of every path, so somebody beside a trunk or under a low branch walks into it, time after time. This puts it back.</summary>
     void FirstStep()

@@ -27,7 +27,7 @@ public partial class AiTaskLive
         var have = new int[Goods.Kinds]; for (int k = 0; k < have.Length; k++) have[k] = Has(k); bool splits = Held.Any(t => t.Tool == EnumTool.Axe); int spare = splits ? have[Goods.Log] : 0; float fed = entity.GetBehavior<EntityBehaviorHunger>() is { } h ? h.Saturation / h.MaxSaturation : 1, heart = GameMath.Clamp(.1f + fed * 2.2f, .1f, 1); have[Goods.Stick] += Poles * spare;
         foreach (var w in place.Works.ToList())
         {
-            if (w.Finished) continue; Cell? can = null; double cd = 1e9; float all = 26 * heart * (1 - (w.Use == "hut" ? .85f : .95f) * place.Short) * w.Worth * (w.Ever ? .5f : 1); int short_ = 0;
+            if (w.Finished) continue; Cell? can = null; double cd = 1e9; float all = 26 * heart * (1 - (w.Use switch { "baskets" => .3f, "hut" => .85f, _ => .95f }) * place.Short) * (w is Baskets ? 5 : 1 /* a basket is a dozen poles' worth of work in one piece */) * w.Worth * (w.Ever ? .5f : 1); int short_ = 0;
             foreach (var c in w.Ready(16 + place.People.Count, here))
             {
                 if (!Around.Free(c.Pos, entity.EntityId) || Hopeless(c.Pos)) continue; bool pays = true; if (c.Job == Job.Clear && !Breaks(world.BlockAccessor.GetBlock(c.Pos))) { place.Rock(); continue; } for (int k = 0; k < have.Length; k++) if (c.Bill[k] > have[k]) pays = false;
@@ -96,6 +96,23 @@ public partial class AiTaskLive
             Offer(ref best, new("fetching food from the store", (1 - full) * (1 - full) * 55 / (1 + Walk(at) / 20), at, 1.2f, 3, "gather", () => FetchFood(h))); break;
         }
     }
+    /// <summary>Hands full of sticks are no use for picking mushrooms: what is not wanted this minute goes in a basket, and comes out again when somebody builds.</summary>
+    void Stuff(ref Act? best, Place place)
+    {
+        var bag = entity.GetBehavior<EntityBehaviorPack>(); if (bag == null) return;
+        // a basket on the back carries three more bundles, as it does for a player
+        int tops = Has(Goods.Reed); if (bag.Worn < EntityBehaviorPack.Most) { want[Goods.Reed] = Math.Max(want[Goods.Reed], 4.5f / (1 + bag.Worn)); if (tops >= EntityBehaviorPack.Tops) Offer(ref best, new("weaving a basket", 26f / (1 + bag.Worn), entity.Pos.XYZ, 99, 14, "work", () => { if (Has(Goods.Reed) < EntityBehaviorPack.Tops) return; int need = EntityBehaviorPack.Tops; foreach (var s in Pack.Where(s => Goods.Of(s.Itemstack.Collectible) == Goods.Reed).ToList()) { int k = Math.Min(need, s.StackSize); s.TakeOut(k); s.MarkDirty(); if ((need -= k) <= 0) break; } bag.Worn++; body.Practise("weaving"); })); }
+        var near = place.Stores.Where(h => h.Way == null && !Hopeless(h.Step)).OrderBy(h => h.Step.DistanceTo(entity.Pos.AsBlockPos)).FirstOrDefault(); if (near == null) return; var at = near.Step.ToVec3d().Add(.5, 0, .5); IEnumerable<BlockEntityContainer> Of_(Work h) => h.Boxes.Select(b => world.BlockAccessor.GetBlockEntity(b)).OfType<BlockEntityContainer>();
+        for (int k = 0; k < Goods.Kinds; k++) if (want[k] > 0 && place.Stuff[k] > 3 && k != Goods.Earth)
+        {
+            int good = k, many = Math.Min(48, place.Stuff[k]); Offer(ref best, new("fetching " + Goods.Names[k], want[k] * many * 6 / (2 * Walk(at) + 20), at, 1.2f, 2, "gather", () =>
+            {
+                int left = many; foreach (var b in Of_(near)) foreach (var s in b.Inventory.Where(s => !s.Empty && Goods.Of(s.Itemstack.Collectible) == good).ToList()) { if (left <= 0) break; var got = s.TakeOut(Math.Min(left, s.StackSize)); left -= got.StackSize; Get(got); s.MarkDirty(); b.MarkDirty(true); } place.Counted = -99999999;
+            }));
+        }
+        if (bag.Free > 1) return; var spare = Pack.Where(s => Goods.Of(s.Itemstack.Collectible) is >= 0 and var g && want[g] <= .5f).ToList(); if (spare.Count == 0 || !spare.Any(s => Of_(near).Any(b => Slot(b, s.Itemstack) != null))) return;
+        Offer(ref best, new("putting things by", 60f / (Walk(at) + 6), at, 1.2f, 3, "work", () => { foreach (var s in spare) foreach (var b in Of_(near)) { if (s.Empty) break; if (Slot(b, s.Itemstack) is not { } to) continue; s.TryPutInto(world, to, s.StackSize); s.MarkDirty(); to.MarkDirty(); b.MarkDirty(true); } place.Counted = -99999999; }));
+    }
     bool Edible(ItemSlot s) => !s.Empty && (FoodIn(s.Itemstack) > 0 && body.Knows(s.Itemstack.Collectible.Code.ToString()) >= 0 || RawIn(s.Itemstack) > 0);
     static ItemSlot? Slot(BlockEntityContainer b, ItemStack s)
     {
@@ -103,12 +120,13 @@ public partial class AiTaskLive
         return b.Inventory.FirstOrDefault(x => !x.Empty && x.Itemstack.Collectible == s.Collectible && x.StackSize < s.Collectible.MaxStackSize) ?? b.Inventory.FirstOrDefault(x => x.Empty);
     }
     /// <summary>The door has to be open to reach in, and is shut again behind them. Left open, the food would keep no better than outside.</summary>
-    void OpenDoor(Building h)
+    void OpenDoor(Work h)
     {
-        if (world.BlockAccessor.GetBlockEntity(h.Door)?.GetBehavior<BEBehaviorDoor>() is not { } d) return; if (!d.Opened) d.ToggleDoorState(null, true);
-        world.Api.Event.RegisterCallback(_ => { if (world.BlockAccessor.GetBlockEntity(h.Door)?.GetBehavior<BEBehaviorDoor>() is { Opened: true } o) o.ToggleDoorState(null, false); }, 2500);
+        if (h.Way is not { } door) return;
+        if (world.BlockAccessor.GetBlockEntity(door)?.GetBehavior<BEBehaviorDoor>() is not { } d) return; if (!d.Opened) d.ToggleDoorState(null, true);
+        world.Api.Event.RegisterCallback(_ => { if (world.BlockAccessor.GetBlockEntity(door)?.GetBehavior<BEBehaviorDoor>() is { Opened: true } o) o.ToggleDoorState(null, false); }, 2500);
     }
-    void PutBy(Building h, float over)
+    void PutBy(Work h, float over)
     {
         OpenDoor(h); foreach (var s in Pack.Where(s => FoodIn(s.Itemstack) + RawIn(s.Itemstack) > 0).OrderByDescending(s => RawIn(s.Itemstack)).ToList()) foreach (var b in h.Boxes.Select(b => world.BlockAccessor.GetBlockEntity(b)).OfType<BlockEntityContainer>())
         {
@@ -116,7 +134,7 @@ public partial class AiTaskLive
         }
         if (Place is { } p) p.Counted = -99999999;
     }
-    void FetchFood(Building h)
+    void FetchFood(Work h)
     {
         OpenDoor(h); float need = 1000; foreach (var b in h.Boxes.Select(b => world.BlockAccessor.GetBlockEntity(b)).OfType<BlockEntityContainer>()) foreach (var s in b.Inventory.Where(Edible).OrderByDescending(s => FoodIn(s.Itemstack)).ToList())
         {

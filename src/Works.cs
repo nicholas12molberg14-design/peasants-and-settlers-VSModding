@@ -14,10 +14,10 @@ namespace Hearthfolk;
 /// <summary>The plain stuff that building takes, told by what a thing is. Everyone carries it, nobody owns a recipe.</summary>
 public static class Goods
 {
-    public const int Stick = 0, Straw = 1, Log = 2, Earth = 3, Stone = 4, Clay = 5, Ore = 6, Kinds = 7, /* a shore, which is not carried */ Water = 7; public static readonly string[] Names = ["sticks", "straw", "wood", "earth", "stone", "clay", "ore"];
+    public const int Stick = 0, Straw = 1, Log = 2, Earth = 3, Stone = 4, Clay = 5, Ore = 6, Reed = 7, Kinds = 8, /* a shore, which is not carried */ Water = 8; public static readonly string[] Names = ["sticks", "straw", "wood", "earth", "stone", "clay", "ore", "reeds"];
     public static int Of(CollectibleObject c)
     {
-        string p = c.Code.Path; if (p == "stick") return Stick; if (Craft.Straw(p)) return Straw; if (c is BlockLog) return Log; if (p.StartsWith("stone-")) return Stone;
+        string p = c.Code.Path; if (p == "stick") return Stick; if (p is "cattailtops" or "papyrustops") return Reed; if (Craft.Straw(p)) return Straw; if (c is BlockLog) return Log; if (p.StartsWith("stone-")) return Stone;
         if (c is Item) { if (Metalcraft.Clays.Contains(c.Id)) return Clay; if (Metalcraft.Ores.Contains(c.Id)) return Ore; return -1; }
         return c is Block { BlockMaterial: EnumBlockMaterial.Soil, EntityClass: null } b && b.Code.Path.StartsWith("soil") ? Earth : -1;
     }
@@ -25,10 +25,10 @@ public static class Goods
     public static int Lode(Block b, IWorldAccessor w) { if (b.Id == 0 || b.RequiredMiningTier > 0 || b.EntityClass != null || b.BlockMaterial is not (EnumBlockMaterial.Soil or EnumBlockMaterial.Stone or EnumBlockMaterial.Ore)) return 0; foreach (var d in b.Drops ?? []) if (d.ResolvedItemstack?.Collectible is Item i && Of(i) is >= Clay and var g) return g; return 0; }
 }
 /// <summary>What one piece of work uses up.</summary>
-public readonly record struct Bill(int Stick = 0, int Straw = 0, int Log = 0, int Earth = 0, int Stone = 0)
+public readonly record struct Bill(int Stick = 0, int Straw = 0, int Log = 0, int Earth = 0, int Stone = 0, int Reed = 0)
 {
-    public int this[int i] => i switch { Goods.Stick => Stick, Goods.Straw => Straw, Goods.Log => Log, Goods.Earth => Earth, Goods.Stone => Stone, _ => 0 };
-    public int Sum => Stick + Straw + Log + Earth + Stone;
+    public int this[int i] => i switch { Goods.Stick => Stick, Goods.Straw => Straw, Goods.Log => Log, Goods.Earth => Earth, Goods.Stone => Stone, Goods.Reed => Reed, _ => 0 };
+    public int Sum => Stick + Straw + Log + Earth + Stone + Reed;
 }
 /// <summary>Clear: something is in the way. Fill: the ground is too low. Frame, Cover: poles and weave, then thatch and daub. Lay: stone, in one go. Put: a thing with a use, such as a chest or a door.</summary>
 public enum Job : byte { Clear, Fill, Frame, Lay, Cover, Put }
@@ -37,7 +37,7 @@ public class Cell(BlockPos pos, Job job, Bill bill, float seconds) { public read
 /// <summary>Something the people here have settled on making: where it stands and what is still to be done to it. What is done is read from the world, so whatever knocks a piece out makes work again.</summary>
 public abstract class Work(Yard yard, string spec)
 {
-    public readonly string Spec = spec; public readonly Yard Yard = yard; public string Name = "", Use = ""; public BlockPos At = null!; public float Worth = 1, Radius = 3; public List<Cell> Cells = []; long looked = -99999999; int left; public bool Finished => left == 0 && looked > 0; public bool Ever;
+    public readonly string Spec = spec; public readonly Yard Yard = yard; public string Name = "", Use = ""; public BlockPos At = null!; public float Worth = 1, Radius = 3; public List<Cell> Cells = []; /* what can be put by in it, and where to stand for that */ public readonly List<BlockPos> Boxes = []; public BlockPos Step = null!; public virtual BlockPos? Way => null; long looked = -99999999; int left; public bool Finished => left == 0 && looked > 0; public bool Ever;
     /// <summary>The shape that goes in this block, or nothing where the job is not a carving.</summary>
     public abstract Carving? Cut(BlockPos p, bool covered);
     /// <summary>Whether the ground here is taken up by it, with this much room to spare.</summary>
@@ -135,10 +135,24 @@ public class Yard(ICoreServerAPI api, HearthfolkSystem sys)
     public System.Func<Stuff, Block> Look(string wood, string rock, string daub = "brownlight") => s => Find(s switch { Stuff.Pole => $"log-placed-{wood}-ud", Stuff.Rod => $"debarkedlog-{wood}-ud", Stuff.Straw => "hay-normal-ud", Stuff.OldStraw => "hay-aged-ud", Stuff.Bough => $"leaves-placed-{wood}", Stuff.Daub => $"daub-{daub}-normal", Stuff.Rock => "rock-" + rock, Stuff.Rubble => "cobblestone-" + rock, _ => "soil-low-normal" }) ?? Find("log-placed-oak-ud")!;
 }
 
+/// <summary>Baskets by the fire: the first place anybody has to put things down. Each takes the tops of two dozen reeds, and holds as much as a player's.</summary>
+public class Baskets : Work
+{
+    public const int Tops = 24;
+    /// <param name="spec">baskets x y z dim turn how-many</param>
+    public Baskets(Yard yard, string spec) : base(yard, spec)
+    {
+        var a = spec.Split(' '); int I(int i) => int.Parse(a[i]); Use = "baskets"; Name = "Baskets"; At = new BlockPos(I(1), I(2), I(3), I(4)); int turn = I(5), n = I(6); Radius = n / 2f + 1; Step = At.AddCopy((turn & 1) == 0 ? 0 : 1, 0, (turn & 1) == 0 ? 1 : 0);
+        for (int i = 0; i < n; i++) { int k = (i + 1) / 2 * (i % 2 == 0 ? 1 : -1); var p = At.AddCopy((turn & 1) == 0 ? k : 0, 0, (turn & 1) == 0 ? 0 : k); Boxes.Add(p); Cells.Add(new(p, Job.Put, new(Reed: Tops), 12) { Sets = yard.Find("stationarybasket-east"), Type = "reed", Turn = turn * -GameMath.PIHALF }); }
+    }
+    public override Carving? Cut(BlockPos p, bool covered) => null;
+    public override bool Over(int x, int z, int spare) => Boxes.Any(b => Math.Abs(b.X - x) <= spare && Math.Abs(b.Z - z) <= spare) || Step.X == x && Step.Z == z;
+}
+
 /// <summary>A house on real ground: hut, granary, silo or hall.</summary>
 public class Building : Work
 {
-    public readonly House Shape; public readonly int Turn, W, D; public readonly string Wood, Rock; readonly System.Func<Stuff, Block> look; public readonly BlockPos Door, Step; public readonly List<BlockPos> Beds = [], Boxes = []; public readonly BlockPos? Fire;
+    public readonly House Shape; public readonly int Turn, W, D; public readonly string Wood, Rock; readonly System.Func<Stuff, Block> look; public readonly BlockPos Door; public override BlockPos? Way => Door; public readonly List<BlockPos> Beds = []; public readonly BlockPos? Fire;
     /// <param name="spec">use x y z dim turn wide deep high wet stone wood rock seed boxes</param>
     public Building(Yard yard, string spec) : base(yard, spec)
     {

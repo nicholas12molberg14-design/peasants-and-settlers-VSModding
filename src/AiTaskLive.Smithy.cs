@@ -26,7 +26,7 @@ public partial class AiTaskLive
         place.See(Around, here, entity.Pos.Dimension); double hour = world.Calendar.HourOfDay; bool day = hour is > 6 and < 15 && dark < .4f; var works = place.Smithy; if (!Metal.Known) return;
         // nobody has clay to hand who has never seen where it lies
         if (works == null) { if (day && place.Lodes.All(l => l.Value != Goods.Clay) && place.Works.Any(w => w.Ever)) Prospect(ref best, place, here, 1.3f * heart); return; }
-        if (!works.Ever || works.Box == null || works.Hearth == null) return; works.See(); int picks = place.Picks; bool mine = Pickaxe != null; bool enough = picks >= 1 + place.People.Count / 12; float rate = 7 * heart * works.Worth * (picks == 0 ? 1 : .5f) * Sight(dark);
+        if (!works.Ever || works.Box == null || works.Hearth == null) return; works.See(); int picks = place.Picks; bool mine = Pickaxe != null; bool enough = picks >= 1 + place.People.Count / 12; /* metal can wait until people have a roof */ float roofed = place.People.Count == 0 ? 1 : place.People.Count(b => place.Own.ContainsKey(b.Person)) / (float)place.People.Count, rate = 7 * heart * works.Worth * (picks == 0 ? 1 : .5f) * Sight(dark) * (place.Works.Any(w => w.Use == "hut" && !w.Finished) ? .25f + .75f * roofed : 1);
         if (!mine && works.Has(s => s.Collectible.Tool == EnumTool.Pickaxe) > 0 && place.Rocky) Do(ref best, "fetching a pick", works.Chest, 3, 14 * heart, () => { if (works.Take(s => s.Collectible.Tool == EnumTool.Pickaxe, 1) is { } p) Get(p); });
         float slow = body.Slow("smithing"); if (works.Ready != null && works.Hot) Do(ref best, "pouring the metal", works.Mould, 4, 45, () => { if (works.Poured()) { body.Practise("smithing", 3); Noise("game:sounds/pourmetal"); } else Give(); });
         if (enough) return;
@@ -65,17 +65,17 @@ public partial class AiTaskLive
     }
     void Afar(ref Act? best, Place place, Vec3d here, float dark)
     {
-        felling = 0; if (world.Calendar.HourOfDay is < 6 or > 15 || dark > .4f) return; foreach (var (good, secs, many, what) in new[] { (Goods.Clay, ClaySecs, 20, "going for clay"), (Goods.Ore, OreSecs, 6, "going for ore"), (Goods.Log, LogSecs, 12, "going to the wood") })
+        felling = 0; if (world.Calendar.HourOfDay is < 6 or > 15 || dark > .4f) return; foreach (var (good, secs, many, what) in new[] { (Goods.Clay, ClaySecs, 20, "going for clay"), (Goods.Ore, OreSecs, 6, "going for ore"), (Goods.Log, LogSecs, 12, "going to the wood"), (Goods.Reed, 3, 16, "going for reeds") })
         {
             if (want[good] <= 0) continue; bool axe = good != Goods.Log || Held.Any(t => t.Tool == EnumTool.Axe); BlockPos? to = null; double bd = 1e9; foreach (var l in place.Lodes) if (l.Value == good && !Hopeless(l.Key)) { double d = l.Key.DistanceTo(here.AsBlockPos); if (d < bd) { bd = d; to = l.Key; } }
-            if (to == null) continue; if (!axe) { felling = want[good] * many * 6 / (2 * Walk(to.ToVec3d()) + many * secs); continue; } if (bd < 30) { if (bd < 12 && (good == Goods.Log ? world.BlockAccessor.GetBlock(to) is not BlockLog : Goods.Lode(world.BlockAccessor.GetBlock(to), world) != good)) place.Lodes.Remove(to); continue; }
-            Offer(ref best, new(what, want[good] * many * 6 / (2 * Walk(to.ToVec3d()) * Round(to.ToVec3d()) + many * secs), to.ToVec3d().Add(.5, good == Goods.Log ? 0 : 1, .5), 6, .5f, "look", null) { Search = 14000 });
+            if (to == null) continue; if (!axe) { felling = want[good] * many * 6 / (2 * Walk(to.ToVec3d()) + many * secs); continue; } if (bd < 30) { if (bd < 12 && (good == Goods.Log ? world.BlockAccessor.GetBlock(to) is not BlockLog : good == Goods.Reed ? world.BlockAccessor.GetBlock(to).Variant["state"] != "normal" : Goods.Lode(world.BlockAccessor.GetBlock(to), world) != good)) place.Lodes.Remove(to); continue; }
+            Offer(ref best, new(what, want[good] * many * 6 / (2 * Walk(to.ToVec3d()) * Round(to.ToVec3d()) + many * secs), to.ToVec3d().Add(.5, good is Goods.Log or Goods.Reed ? 0 : 1, .5), 6, .5f, "look", null) { Search = 14000 });
         }
     }
     /// <summary>A day's gathering, over where somebody has seen something to eat. How far it is worth going depends on how much there is and how much they can carry.</summary>
     void Forage(ref Act? best, Place place, Vec3d here, float worth, float local, float dark)
     {
-        if (worth <= 0 || world.Calendar.HourOfDay is < 5.5f or > 16.5f || dark > .4f) return; const float Load = 3500, PerSecond = 9; BlockPos? to = null; float bv = 0; foreach (var (at, food) in place.Larder.Values)
+        if (worth <= 0 || world.Calendar.HourOfDay is < 5.5f or > 15.5f || dark > .4f) return; const float Load = 3500, PerSecond = 9; BlockPos? to = null; float bv = 0; foreach (var (at, food) in place.Larder.Values)
         {
             double d = Math.Sqrt((at.X - here.X) * (at.X - here.X) + (at.Z - here.Z) * (at.Z - here.Z)); if (d < 26 || !Around.Free(at, entity.EntityId) || Hopeless(at)) continue; float takes = Math.Min(food, Load); if (takes < 250) continue;
             float v = worth * takes * 6 / (2 * (float)d / BlocksPerSecond + takes / PerSecond); if (v > bv) { bv = v; to = at; }
@@ -85,7 +85,7 @@ public partial class AiTaskLive
         // and what they expect of it is what the country has been like so far
         float hoped = GameMath.Clamp(place.Been.Count < 8 ? 1200 : 1.5f * place.Larder.Values.Sum(l => l.food) / place.Been.Count, 60, 1500); BlockPos? new_ = null; double nd = 1e9; if (bv <= worth * hoped * 6 / (180 / BlocksPerSecond + hoped / PerSecond) && local < worth * 20) for (int i = 0; i < 10; i++)
         {
-            double a = world.Rand.NextDouble() * 6.283, r = 30 + world.Rand.NextDouble() * 120; var p = place.Centre.AddCopy((int)(Math.Cos(a) * r), 0, (int)(Math.Sin(a) * r)); if (place.Been.Contains((p.X >> 5, p.Z >> 5)) || world.BlockAccessor.GetMapChunkAtBlockPos(p) == null) continue; p.Y = Places.Yard.Ground(p.X, p.Z, p.dimension) + 1; if (!Footing.Stand(p) || Hopeless(p) || !Around.Free(p, entity.EntityId)) continue;
+            double a = world.Rand.NextDouble() * 6.283, r = 30 + world.Rand.NextDouble() * (80 + 40 * Math.Max(0, 1 - world.Calendar.HourOfDay / 14)); var p = place.Centre.AddCopy((int)(Math.Cos(a) * r), 0, (int)(Math.Sin(a) * r)); if (place.Been.Contains((p.X >> 5, p.Z >> 5)) || world.BlockAccessor.GetMapChunkAtBlockPos(p) == null) continue; p.Y = Places.Yard.Ground(p.X, p.Z, p.dimension) + 1; if (!Footing.Stand(p) || Hopeless(p) || !Around.Free(p, entity.EntityId)) continue;
             double d = (p.DistanceTo(here.AsBlockPos) + .3 * r) * Round(p.ToVec3d()); if (d < nd) { nd = d; new_ = p; }
         }
         if (new_ != null) Offer(ref best, new("exploring", worth * hoped * 6 / (2 * (float)nd / BlocksPerSecond + hoped / PerSecond), new_.ToVec3d().Add(.5, 0, .5), 7, 1, "look", () => place.Been.Add((new_.X >> 5, new_.Z >> 5)), new_) { Search = 14000 });
