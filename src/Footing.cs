@@ -22,7 +22,7 @@ public class Footing(ICoreAPI api)
     bool Open(BlockPos p) => Ba.GetBlock(p, BlockLayersAccess.Fluid).Id == 0 && !Boxed(Ba.GetBlock(p).GetCollisionBoxes(Ba, p), .2f);
     bool Floor(BlockPos p) { if (Ba.GetBlock(p, BlockLayersAccess.Fluid).IsLiquid()) return true; var b = Ba.GetBlock(p).GetCollisionBoxes(Ba, p); return Boxed(b, .2f) && !Boxed(b, 1.05f); }
     /// <summary>Somewhere to stand, or water to swim on.</summary>
-    public bool Stand(BlockPos p) => Open(p) && Open(p.UpCopy()) && Floor(p.DownCopy());
+    public bool Stand(BlockPos p) => !Headroom.Burns(Ba.GetBlock(p)) && Open(p) && Open(p.UpCopy()) && Floor(p.DownCopy());
 
     /// <summary>Bare rock, which wedges and a hammer get through in the end. It takes as long as it does in the stone pit.</summary>
     public bool Rock(BlockPos p) => Ba.GetBlock(p) is { BlockMaterial: EnumBlockMaterial.Stone, EntityClass: null } b && b.Code.Path.StartsWith("rock-") | b.Code.Path.StartsWith("crackedrock-") && !(api.World.Claims.Get(p)?.Length > 0);

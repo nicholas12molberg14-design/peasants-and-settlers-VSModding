@@ -45,14 +45,17 @@ public static class Woodcraft
 /// <summary>To step up a block somebody has to rise by a block first, and that takes room over the head where they are now. The game's way finding looks only at where they will be, and sends people up out of low caves through the roof. It also loses count on tilled ground, so that a terraced field is a wall to it.</summary>
 static class Headroom
 {
-    static bool Lit(Block b) => b is BlockFirepit && b.Variant["burnstate"] == "lit";
+    /// <summary>Whatever would burn somebody standing in it: a lit pit, open flame over a kiln or a grass fire, or lava.</summary>
+    public static bool Burns(Block b) => b.BlockMaterial is EnumBlockMaterial.Fire or EnumBlockMaterial.Lava || b is BlockFirepit && b.Variant["burnstate"] == "lit";
     static readonly AccessTools.FieldRef<Vintagestory.Essentials.AStar, CollisionTester> Test = AccessTools.FieldRefAccess<Vintagestory.Essentials.AStar, CollisionTester>("collTester"); static readonly AccessTools.FieldRef<Vintagestory.Essentials.AStar, IBlockAccessor> Blocks = AccessTools.FieldRefAccess<Vintagestory.Essentials.AStar, IBlockAccessor>("blockAccess");
     public static void Before(Vintagestory.Essentials.PathNode node, out int __state) => __state = node.Y;
     public static void After(Vintagestory.Essentials.AStar __instance, Vintagestory.Essentials.PathNode node, Cuboidf entityCollBox, Cardinal fromDir, ref bool __result, int __state)
     {
         if (!__result || entityCollBox.Height < 1.4f) return;
         // the game sees nothing wrong with walking straight through a fire
-        var ba_ = Blocks(__instance); if (Lit(ba_.GetBlock(new BlockPos(node.X, node.Y, node.Z, node.dimension))) || Lit(ba_.GetBlock(new BlockPos(node.X, node.Y - 1, node.Z, node.dimension)))) { __result = false; return; }
+        var fires = Blocks(__instance); bool Hot(int x, int y, int z) => Burns(fires.GetBlock(new BlockPos(x, y, z, node.dimension)));
+        // and somebody cutting a corner has an elbow over it
+        if (Hot(node.X, node.Y, node.Z) || Hot(node.X, node.Y - 1, node.Z) || fromDir.IsDiagonal && (Hot(node.X - fromDir.Normali.X, node.Y, node.Z) || Hot(node.X, node.Y, node.Z - fromDir.Normali.Z))) { __result = false; return; }
         // a tilled field is a little less than a block high. Somebody on top of one is a block up, and can go up another from there
         if (node.Y == __state) { var at = new BlockPos(node.X, node.Y, node.Z, node.dimension); if (Blocks(__instance).GetBlock(at).GetCollisionBoxes(Blocks(__instance), at) is not { Length: > 0 } b) return; float top = 0; foreach (var c in b) top = Math.Max(top, c.Y2); if (top is < .8f or > 1.01f) return; node.Y++; }
         if (node.Y < __state) return; if (Test(__instance).IsColliding(Blocks(__instance), entityCollBox, new Vec3d(node.X - fromDir.Normali.X + .5, node.Y + .01, node.Z - fromDir.Normali.Z + .5) { }, false)) __result = false;

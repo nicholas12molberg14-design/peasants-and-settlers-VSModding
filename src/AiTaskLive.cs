@@ -279,7 +279,7 @@ public partial class AiTaskLive : AiTaskBase
     float Lasts(BlockPos p, float rain) => world.BlockAccessor.GetRainMapHeightAt(p) > p.Y ? 1 : 1 - Math.Min(.95f, rain * 2);
     float Rain(Vec3d at) => (float)Math.Clamp(world.Api.ModLoader.GetModSystem<WeatherSystemBase>()?.GetPrecipitation(at) ?? 0, 0, 1);
     static bool Standable(IBlockAccessor ba, BlockPos p) => ba.GetBlock(p.DownCopy()).SideSolid[BlockFacing.UP.Index] && Open(ba, p) && Open(ba, p.UpCopy());
-    static bool Open(IBlockAccessor ba, BlockPos p) { var b = ba.GetBlock(p); return !b.IsLiquid() && (b.CollisionBoxes == null || b.CollisionBoxes.Length == 0 || b.CollisionBoxes.All(c => c.Y2 < .2f)) && ba.GetBlock(p, BlockLayersAccess.Fluid).Id == 0; }
+    static bool Open(IBlockAccessor ba, BlockPos p) { var b = ba.GetBlock(p); return !Headroom.Burns(b) && !b.IsLiquid() && (b.CollisionBoxes == null || b.CollisionBoxes.Length == 0 || b.CollisionBoxes.All(c => c.Y2 < .2f)) && ba.GetBlock(p, BlockLayersAccess.Fluid).Id == 0; }
     BlockPos? HearthSpot(Vec3d at)
     {
         // room for everyone to lie down and to put something up, out of the rain if there is any such place, nothing that burns above it
@@ -407,7 +407,7 @@ public partial class AiTaskLive : AiTaskBase
     {
         double half = entity.CollisionBox.XSize / 2 + .03; var ba = world.BlockAccessor; var o = entity.Pos.AsBlockPos; for (int i = 0; i < 9; i++)
         {
-            var p = o.AddCopy(i % 3 - 1, 0, i / 3 - 1); double x = entity.Pos.X - p.X - .5, z = entity.Pos.Z - p.Z - .5; if (Math.Abs(x) > .5 + half || Math.Abs(z) > .5 + half || ba.GetBlock(p) is not BlockFirepit || ba.GetBlockEntity(p) is not BlockEntityFirepit { IsBurning: true }) continue;
+            var p = o.AddCopy(i % 3 - 1, 0, i / 3 - 1); double x = entity.Pos.X - p.X - .5, z = entity.Pos.Z - p.Z - .5; if (Math.Abs(x) > .5 + half || Math.Abs(z) > .5 + half || !Headroom.Burns(ba.GetBlock(p))) continue;
             var way = BlockFacing.HORIZONTALS.Where(f => Standable(ba, p.AddCopy(f))).OrderByDescending(f => f.Normalf.X * x + f.Normalf.Z * z).FirstOrDefault(); if (way != null) { double push = Math.Abs(x) < .5 && Math.Abs(z) < .5 ? .11 : .05; entity.Pos.Motion.Add(way.Normalf.X * push, 0, way.Normalf.Z * push); }
         }
     }
