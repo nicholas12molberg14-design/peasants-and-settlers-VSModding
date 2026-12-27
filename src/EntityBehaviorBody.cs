@@ -37,6 +37,7 @@ public class EntityBehaviorBody(Entity entity) : EntityBehavior(entity)
     public string Person { get { var p = T.GetString("person"); if (p == null) { T.SetString("person", p = Guid.NewGuid().ToString("N")); entity.WatchedAttributes.MarkPathDirty(HearthfolkSystem.Id); } return p; } }
     double lay = -1;
     /// <summary>Tells any other mod that cares who slept where. Nothing here depends on somebody listening.</summary>
+    bool frugal;
     void Slept(double now)
     {
         if (Asleep) { if (lay < 0) lay = now; return; } if (lay < 0) return; var t = new TreeAttribute(); var p = entity.Pos.AsBlockPos;
@@ -68,6 +69,8 @@ public class EntityBehaviorBody(Entity entity) : EntityBehavior(entity)
     {
         if (entity.World.Side != EnumAppSide.Server || !entity.Alive || (acc += dt) < 1) return; acc = 0;
         double now = entity.World.Calendar.TotalHours; if (last < 0) last = now; float h = (float)Math.Min(2, now - last); last = now; if (h <= 0) return;
+        // the game's own hunger is that of a player on the run all day, about two thousand a day; these get by on nine hundred
+        if (!frugal) { frugal = true; entity.Stats.Set("hungerrate", HearthfolkSystem.Id, -.55f); }
         _ = Person; Slept(now); if (entity.GetBehavior<EntityBehaviorHunger>() is { } hunger) Lean += (1 - hunger.Saturation / hunger.MaxSaturation - Lean) * Math.Min(1, h / 36); if (Fear > 0) Fear *= (float)Math.Exp(-h / 130);
         if (HearthfolkSystem.Of(entity.World)?.Paths is { } paths) { var under = entity.Pos.AsBlockPos.Down(); if (trod != null && !under.Equals(trod) && under.DistanceTo(trod) < 5) { paths.Step(under); if (under.DistanceTo(trod) > 1.8) paths.Step(new BlockPos((under.X + trod.X) / 2, (under.Y + trod.Y) / 2, (under.Z + trod.Z) / 2, under.dimension)); } trod = under; }
         Felt = FeltAt(entity.Pos.XYZ); bool moving = (entity as EntityAgent)?.Controls.TriesToMove == true; float easy = 9 - (moving ? 5 : 0);

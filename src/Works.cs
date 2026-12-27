@@ -186,7 +186,8 @@ public class Ring : Work
         var stone = yard.Find("drystone-" + rock)!; var all = new List<(float near, int i, Cell c)>();
         for (int i = 0; i < n; i++)
         {
-            if (gate[i] || yard.Wet(way[i].x, way[i].z, At.dimension)) continue; int top = Enumerable.Range(-2, 5).Max(k => ground[((i + k) % n + n) % n]) + 3; top = Math.Min(top, ground[i] + 5); bool by = gate[(i + 1) % n] || gate[(i + n - 1) % n]; if (by) top++;
+            // it climbs a step at a time, and every stretch is high enough for the ground beside it
+            if (gate[i] || yard.Wet(way[i].x, way[i].z, At.dimension)) continue; int top = Enumerable.Range(-14, 29).Max(k => ground[((i + k) % n + n) % n] - Math.Abs(k) / 3) + 3; top = Math.Min(top, ground[i] + 7); bool by = gate[(i + 1) % n] || gate[(i + n - 1) % n]; if (by) top++;
             posts[way[i]] = new(way[i].x, way[i].z, ground[i], top, by ? 0 : i); float near = Math.Abs(Turned(Angle(way[i]) - threat));
             for (int y = ground[i] + 1; y <= top + 1; y++) { var p = new BlockPos(way[i].x, y, way[i].z, At.dimension); all.Add((near, i, new(p, Job.Clear, default, 1))); all.Add((near, i, y <= top ? new(p, Job.Lay, new(Stone: 8), 10) { Sets = stone } : new(p, Job.Lay, new(Stone: 4), 10))); }
         }
