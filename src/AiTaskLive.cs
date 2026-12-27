@@ -63,7 +63,7 @@ public partial class AiTaskLive : AiTaskBase
     /// <summary>What could hurt them, judged by whether it bites and not by its name.</summary>
     static bool Bites(Entity e) => e.Alive && !e.HasBehavior<EntityBehaviorBody>() && e is not EntityPlayer && e.GetBehavior<EntityBehaviorTaskAI>()?.TaskManager.AllTasks.Any(t => t is AiTaskMeleeAttack or AiTaskMeleeAttackR) == true;
     Entity[] dangers = []; int baffled;
-    void Offer(ref Act? best, Act a) { if (a.Reach < 50 && a.Name != "fighting") foreach (var d in dangers) { double q = d.Pos.DistanceTo(a.At); if (q < 18) a.Worth *= (float)(.05 + .95 * q * q / 324); } if (a.Worth <= .01f || (a.Reach < 50 && Hopeless(a.At.AsBlockPos))) return; if (best == null || a.Worth > best.Worth) best = a; }
+    void Offer(ref Act? best, Act a) { if (a.Reach < 50 && a.Name != "fighting") foreach (var d in dangers) { double q = d.Pos.DistanceTo(a.At); if (q < 18) a.Worth *= (float)(.05 + .95 * q * q / 324); } if (a.Reach < 50 && a.Name is not ("fighting" or Refuge_)) a.Worth /= 1 + Scars(a.At); if (a.Worth <= .01f || (a.Reach < 50 && Hopeless(a.At.AsBlockPos))) return; if (best == null || a.Worth > best.Worth) best = a; }
     /// <summary>How much longer the way is than it looks, for the open water they can see lying across it.</summary>
     float Round(Vec3d to)
     {
@@ -87,7 +87,7 @@ public partial class AiTaskLive : AiTaskBase
         // the pit has to be there still, and to be one the rain will spare
         Vec3d? hearth = body.Hearth is { } hp && hp.DistanceTo(here.AsBlockPos) < 150 && (ba.GetBlockEntity(hp) is BlockEntityFirepit { } hf ? hf.IsBurning || Lasts(hp, Rain(here)) > .3f : ba.GetChunkAtBlockPos(hp) == null) ? hp.ToVec3d().Add(.5, 0, .5) : null;
 
-        dangers = world.GetEntitiesAround(here, 32, 12, Bites); Array.Clear(want); var place = Place; if (place != null && place.Works.Count > 0 && body.Home != null) hearth = place.Centre.ToVec3d().Add(.5, 0, .5); Fight(ref best, here);
+        dangers = world.GetEntitiesAround(here, 32, 12, Bites); Array.Clear(want); var place = Place; Remember(place); if (place != null && place.Works.Count > 0 && body.Home != null) hearth = place.Centre.ToVec3d().Add(.5, 0, .5); Fight(ref best, here); if (Refuge() is { } safe) Offer(ref best, new(Refuge_, 55, safe, 3.5f, 3, "look", null));
         // shut in: get to work on the way out
         if (baffled >= 4 && Footing.ShutIn(here.AsBlockPos))
         {
@@ -383,7 +383,7 @@ public partial class AiTaskLive : AiTaskBase
     void Go()
     {
         if (act!.Name == "jumping down") { int now = ++stage; fresh = false; pathTraverser.WalkTowards(act.At.Clone(), Pace, .3f, () => { }, () => { if (now == stage && !there && !Close(1)) { failed = true; why = "stuck"; } }); return; }
-        int mine = ++stage; fresh = true; from = entity.Pos.XYZ; aimed = act!.At.Clone(); Play("walk"); bool ok = pathTraverser.NavigateTo_Async(act!.At.Clone(), Pace, Corner, () => { }, () => { if (mine == stage && !there && !Close(1)) { if (entity.Pos.DistanceTo(from) > 1.5) again = true; else if (aside < 4 && Footing.Beside(entity.Pos.AsBlockPos, world.Rand) is { } step) { aside++; StepAside(step); } else { failed = true; why = $"stuck {(act.At.Y - entity.Pos.Y) switch { > 2 => "below", < -2 => "above", _ => "level with" }} it"; } } }, () => { if (mine == stage) { failed = true; baffled++; why = "no way there"; } }, act.Search + (int)Math.Min(20000, 80 * Math.Max(0, entity.Pos.DistanceTo(act.At) - 25) + 1500 * baffled), act.Reach > 1 ? 2 : 0); if (!ok) { failed = true; why = "could not set off"; }
+        int mine = ++stage; fresh = true; from = entity.Pos.XYZ; aimed = act!.At.Clone(); bool run = act.Name == Refuge_; Play(run ? "run" : "walk"); bool ok = pathTraverser.NavigateTo_Async(act!.At.Clone(), run ? .042f : Pace, Corner, () => { }, () => { if (mine == stage && !there && !Close(1)) { if (entity.Pos.DistanceTo(from) > 1.5) again = true; else if (aside < 4 && Footing.Beside(entity.Pos.AsBlockPos, world.Rand) is { } step) { aside++; StepAside(step); } else { failed = true; why = $"stuck {(act.At.Y - entity.Pos.Y) switch { > 2 => "below", < -2 => "above", _ => "level with" }} it"; } } }, () => { if (mine == stage) { failed = true; baffled++; why = "no way there"; } }, act.Search + (int)Math.Min(20000, 80 * Math.Max(0, entity.Pos.DistanceTo(act.At) - 25) + 1500 * baffled), act.Reach > 1 ? 2 : 0); if (!ok) { failed = true; why = "could not set off"; }
     }
     int aside;
     static readonly System.Reflection.FieldInfo? Route = typeof(WaypointsTraverser).GetField("waypoints", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance); bool fresh;
@@ -398,15 +398,18 @@ public partial class AiTaskLive : AiTaskBase
     bool Close(float slack = 0) { double dx = entity.Pos.X - act!.At.X, dz = entity.Pos.Z - act.At.Z, dy = entity.Pos.Y - act.At.Y; return Math.Sqrt(dx * dx + dz * dz) < act.Reach + slack && (act.Reach > 50 || Math.Abs(dy) < 4); }
     void Arrive() { there = true; clock = 0; pathTraverser.Stop(); Play(act!.Anim); body.Asleep = act.Name == "sleeping"; if (act.Anim is "sit" or "sleep" && Around.Fires(entity.Pos.XYZ, 6, entity.Pos.Dimension).FirstOrDefault(f => f.IsBurning) is { } warm) { body.Hearth = warm.Pos.Copy(); body.Bed = entity.Pos.AsBlockPos; body.Resting = true; } else if (act.Name == "sleeping" && act.Reach < 50) { body.Bed = entity.Pos.AsBlockPos; body.Resting = true; } if (act.Reach < 50) entity.ServerControls.StopAllMovement(); if (act.Take != null || act.Prey != null || act.Anim == "sit") { var f = act.Anim == "sit" && Around.Fires(entity.Pos.XYZ, 6, entity.Pos.Dimension).FirstOrDefault() is { } b ? b.Pos.ToVec3d().Add(.5, 0, .5) : act.At; entity.Pos.Yaw = (float)Math.Atan2(f.X - entity.Pos.X, f.Z - entity.Pos.Z); } }
     void Play(string anim) { if (playing == anim) return; if (playing != null) entity.AnimManager.StopAnimation(playing); playing = anim; if (anim.Length > 0) entity.AnimManager.StartAnimation(anim); }
-    /// <summary>Feet in the fire: out of it on the nearest side, whatever they were about.</summary>
+    /// <summary>The fire burns whatever is over its edge, an elbow as much as a foot: away from it, whatever they were about.</summary>
     void Scorched()
     {
-        var p = entity.Pos.AsBlockPos; if (world.BlockAccessor.GetBlock(p) is not BlockFirepit || world.BlockAccessor.GetBlockEntity(p) is not BlockEntityFirepit { IsBurning: true }) return; double x = entity.Pos.X - p.X - .5, z = entity.Pos.Z - p.Z - .5;
-        var way = BlockFacing.HORIZONTALS.Where(f => Standable(world.BlockAccessor, p.AddCopy(f))).OrderByDescending(f => f.Normalf.X * x + f.Normalf.Z * z).FirstOrDefault(); if (way != null) entity.Pos.Motion.Add(way.Normalf.X * .05, 0, way.Normalf.Z * .05);
+        double half = entity.CollisionBox.XSize / 2 + .03; var ba = world.BlockAccessor; var o = entity.Pos.AsBlockPos; for (int i = 0; i < 9; i++)
+        {
+            var p = o.AddCopy(i % 3 - 1, 0, i / 3 - 1); double x = entity.Pos.X - p.X - .5, z = entity.Pos.Z - p.Z - .5; if (Math.Abs(x) > .5 + half || Math.Abs(z) > .5 + half || ba.GetBlock(p) is not BlockFirepit || ba.GetBlockEntity(p) is not BlockEntityFirepit { IsBurning: true }) continue;
+            var way = BlockFacing.HORIZONTALS.Where(f => Standable(ba, p.AddCopy(f))).OrderByDescending(f => f.Normalf.X * x + f.Normalf.Z * z).FirstOrDefault(); if (way != null) entity.Pos.Motion.Add(way.Normalf.X * .05, 0, way.Normalf.Z * .05);
+        }
     }
     public override bool ContinueExecute(float dt)
     {
-        clock += dt; if (act == null) return false; Scorched(); FirstStep(); if ((wary += dt) > .6f) { wary = 0; if (act.Name != "fighting" && body.Doing != "sleeping" && world.GetEntitiesAround(entity.Pos.XYZ, 16, 8, Bites).Length > 0 && Bold() && world.GetEntitiesAround(entity.Pos.XYZ, 16, 8, Bites).Any(e => e.Code.Path.StartsWith("drifter") || Hunts(e))) { End("broken off to fight"); return false; } }
+        clock += dt; if (act == null) return false; Scorched(); FirstStep(); if ((wary += dt) > .6f) { wary = 0; if (act.Name is not ("fighting" or Refuge_) && !body.Asleep && Refuge() is { } safe && safe.DistanceTo(entity.Pos.XYZ) > 5) { End("broken off"); return false; } if (act.Name != "fighting" && body.Doing != "sleeping" && world.GetEntitiesAround(entity.Pos.XYZ, 16, 8, Bites).Length > 0 && Bold() && world.GetEntitiesAround(entity.Pos.XYZ, 16, 8, Bites).Any(e => e.Code.Path.StartsWith("drifter") || Hunts(e))) { End("broken off to fight"); return false; } }
         if (!there && act.Prey is { } prey)
         {
             var now = prey.Pos.XYZ; if (!prey.Alive || prey.FeetInLiquid || now.DistanceTo(entity.Pos.XYZ) > 40) { End(prey.Alive ? "got away" : "somebody was quicker"); return false; }

@@ -135,6 +135,17 @@ public partial class AiTaskLive
         long now = world.ElapsedMilliseconds; if (now - judged < 600) return bold; judged = now; var foes = world.GetEntitiesAround(entity.Pos.XYZ, 22, 10, Bites); if (foes.Length == 0) return bold = false; float us = Mettle; if (us < .3f) return bold = false;
         foreach (var e in world.GetEntitiesAround(entity.Pos.XYZ, 14, 6, e => e != entity && e.Alive && e.HasBehavior<EntityBehaviorBody>())) us += (Live(e)?.Mettle ?? 0) * .8f; if (Place is { } p && p.Centre.DistanceTo(entity.Pos.AsBlockPos) < 40) us *= 1.35f; return bold = us > foes.Sum(Fierce) * 1.15f;
     }
+    const string Refuge_ = "running for the fire"; long fled; Vec3d? refuge;
+    /// <summary>With a beast after them that they can't face, the nearest fire that is burning, unless the beast stands between. No beast likes to come in to one.</summary>
+    public Vec3d? Refuge()
+    {
+        long now = world.ElapsedMilliseconds; if (now - fled < 500) return refuge; fled = now; refuge = null; var here = entity.Pos.XYZ; var after = world.GetEntitiesAround(here, 18, 8, Bites).Where(e => Game.Of(e) != null && Hunts(e)).ToList(); if (after.Count == 0 || Bold()) return null;
+        return refuge = Around.Fires(here, 45, entity.Pos.Dimension).Where(f => f.IsBurning).Select(f => f.Pos.ToVec3d().Add(.5, 0, .5)).Where(f => after.All(e => e.Pos.DistanceTo(f) > here.DistanceTo(f) - 2)).OrderBy(f => f.DistanceTo(here)).FirstOrDefault();
+    }
+    readonly List<(float x, float z, float w)> scars = [];
+    /// <summary>Where somebody was set upon out there lately. It wears off in some days.</summary>
+    void Remember(Place? p) { scars.Clear(); if (p == null) return; double day = world.Calendar.TotalDays; foreach (var a in p.Attacks) if (day - a.day < 12 && (a.x - p.Centre.X) * (a.x - p.Centre.X) + (a.z - p.Centre.Z) * (a.z - p.Centre.Z) > 14 * 14) scars.Add((a.x, a.z, a.weight * (float)Math.Exp(-(day - a.day) / 3))); }
+    float Scars(Vec3d at) { float s = 0; foreach (var (x, z, w) in scars) { double d = (x - at.X) * (x - at.X) + (z - at.Z) * (z - at.Z); if (d < 900) s += w * (float)Math.Exp(-d / 200); } return s / Math.Max(.4f, Mettle); }
     void Fight(ref Act? best, Vec3d here)
     {
         if (dangers.Length == 0 || !Bold()) return; var foe = dangers.MinBy(e => e.Pos.DistanceTo(here))!; float far = (float)foe.Pos.DistanceTo(here); bool spears = Pack.Where(s => s.Itemstack.Collectible is Item i && Game.Flies(i) != null).Sum(s => s.StackSize) > 1; if (far > 24 || foe.FeetInLiquid) return;
