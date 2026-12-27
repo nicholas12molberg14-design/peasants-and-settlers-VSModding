@@ -233,11 +233,24 @@ public class Watch : ModSystem
         if (!told) { told = true; var (ws, wl) = F.Winter(at.AsBlockPos); Say($"  winter in {ws:0} days for {wl:0}"); foreach (var p in F.All.Values.Distinct().Where(p => p.Tilled)) Say($"  plant: {p.Sets.Code.Path} food {p.Food:0} in {p.Days:0.0} days, keeps {p.Keeps:0}, in store from now {F.Stays(at.AsBlockPos, p.Days, p.Keeps):0}, into winter {F.Stays(at.AsBlockPos, ws, p.Keeps):0}"); }
         string Seeds(IEnumerable<ItemStack?> all_) => string.Join(" ", all_.Where(s => s != null && F.Of(s.Collectible) != null).GroupBy(s => s!.Collectible.Code.Path).Select(g => $"{g.Sum(s => s!.StackSize)} {g.Key}"));
         foreach (var p in P.All) { var l = F.Land(p.Centre); Say($"  land: {l.Count} plots, {l.Count(q => q.Tilled)} dug, best moist {l.Select(q => q.Moist).DefaultIfEmpty().Max():0.0} left {string.Join("/", l.Take(1).SelectMany(q => q.Left).Select(n => $"{n:0}"))}"); } Say("  seed: in packs " + Seeds(all.Where(e => e.Alive).SelectMany(e => e.GetBehavior<EntityBehaviorVillagerInv>()?.Inventory.Select(s => s.Itemstack) ?? [])) + "; lying " + Seeds(w.LoadedEntities.Values.OfType<EntityItem>().Select(e => e.Itemstack)) + "; stored " + Seeds(P.All.SelectMany(p => p.Works).SelectMany(k => k.Boxes).SelectMany(b => (w.BlockAccessor.GetBlockEntity(b) as IBlockEntityContainer)?.Inventory?.Select(s => s.Itemstack) ?? [])));
-        // FOLK_LEAP=<days> lets that many days go by unlived every night at one, so that a season fits in a few days of watching
-        if (Env("FOLK_LEAP", 0) is > 0 and var leap && c.HourOfDay is > 1 and < 5 && c.TotalDays > leapt + .9) { c.Add(leap * c.HoursPerDay); leapt = c.TotalDays; Say($"{leap} days go by: {c.PrettyDate()}"); }
+        // FOLK_LEAP=<days> lets that many days go by every night at one, so that a season fits in a few days of watching. Nobody works or gathers in them, but everybody eats
+        if (Env("FOLK_LEAP", 0) is > 0 and var leap && c.HourOfDay is > 1 and < 5 && c.TotalDays > leapt + .9) { for (int i = 0; i < leap; i++) { c.Add(c.HoursPerDay); foreach (var p in P.All) Eat(p); } leapt = c.TotalDays; Say($"{leap} days go by: {c.PrettyDate()}, eaten {eaten:0} so far, went without {without:0}"); }
         // FOLK_SKIP=<days> lets the seasons run on without them, once, half way
         if (Env("FOLK_SKIP", 0) is > 0 and var days && !skipped && min > Env("FOLK_MINUTES", 5) / 2) { skipped = true; Say($"skipping {days} days"); c.Add(days * c.HoursPerDay); }
         foreach (var e in w.LoadedEntities.Values.Where(e => e.Alive && e.Code.Path.StartsWith("drifter") && e.Pos.DistanceTo(at) < 120)) Say($"  drifter at ({e.Pos.X - at.X:0},{e.Pos.Z - at.Z:0}) health {e.GetBehavior<EntityBehaviorHealth>()?.Health:0} doing {string.Join(" ", e.GetBehavior<EntityBehaviorTaskAI>()?.TaskManager.ActiveTasksBySlot.Where(t => t != null).Select(t => t.GetType().Name) ?? [])}"); Say($"  thinking: {AiTaskLive.Thoughts} times, {AiTaskLive.Took / Math.Max(1, AiTaskLive.Thoughts):0.00} ms each, {AiTaskLive.Took / Math.Max(1, w.ElapsedMilliseconds - start) * 100:0.0}% of a core"); Say("  way out: " + api.ModLoader.GetModSystem<HearthfolkSystem>().Footing.Tell(at)); Say("  ends: " + string.Join(", ", AiTaskLive.Ends.OrderByDescending(x => x.Value).Select(x => $"{x.Key} {x.Value}")));
         if (!stopping && (min >= Env("FOLK_MINUTES", 5) || all.All(e => !e.Alive))) { stopping = true; float sum = spent.Values.Sum(); Snap(); Say("time spent: " + string.Join(", ", spent.OrderByDescending(s => s.Value).Select(s => $"{s.Key} {100 * s.Value / sum:0}%"))); api.Server.ShutDown(); }
+    }
+    float eaten, without;
+    /// <summary>One day's meals for a village on a day nobody lives through: out of its stores and packs, what goes off first eaten first.</summary>
+    void Eat(Place p)
+    {
+        var w = api.World; var folk = p.People.Where(b => b.entity.Alive).ToList(); float need = folk.Count * EntityBehaviorBody.Daily;
+        var larder = api.ModLoader.GetModSystem<HearthfolkSystem>().Places.Boxes(p).SelectMany(b => b.Inventory).Concat(folk.SelectMany(b => b.entity.GetBehavior<EntityBehaviorVillagerInv>()?.Inventory ?? Enumerable.Empty<ItemSlot>())).Where(s => !s.Empty).ToList();
+        foreach (var s in larder.Select(s => (slot: s, left: Surroundings.Left(w, s))).OrderBy(s => s.left).Select(s => s.slot))
+        {
+            if (need <= 0) break; if (s.Empty) continue; float each = Surroundings.Eaten(s.Itemstack.Collectible); if (each <= 0) continue;
+            int n = Math.Min(s.StackSize, (int)Math.Ceiling(need / each)); s.TakeOut(n); s.MarkDirty(); need -= n * each; eaten += n * each;
+        }
+        if (need <= 0) return; without += need; foreach (var b in folk) if (b.entity.GetBehavior<EntityBehaviorHunger>() is { } h) h.Saturation = Math.Max(0, h.Saturation - need / folk.Count);
     }
 }
