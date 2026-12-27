@@ -37,6 +37,15 @@ public class Shelter(ICoreServerAPI api)
         return loss + Math.Min(1, speed) * 7 * let;
     }
 
+    readonly Dictionary<BlockPos, (float v, long until)> shut = [];
+    /// <summary>How well walls and a roof close a spot in, from 0 in the open to 1.</summary>
+    public float Enclosed(BlockPos p)
+    {
+        if (Ba.GetRainMapHeightAt(p) <= p.Y + 1) return 0; long now = api.World.ElapsedMilliseconds; if (shut.TryGetValue(p, out var k) && k.until > now) return k.v; if (shut.Count > 2000) shut.Clear(); int n = 0;
+        for (int d = 0; d < 8; d++) { double a = d * Math.PI / 4; for (int i = 1; i <= 5; i++) { var q = p.AddCopy((int)Math.Round(Math.Cos(a) * i), 0, (int)Math.Round(Math.Sin(a) * i)); if (Stops(q) && Stops(q.UpCopy())) { n++; break; } } }
+        float v = Math.Max(0, (n - 3) / 5f); shut[p.Copy()] = (v, now + 60000); return v;
+    }
+
     /// <summary>What stands in this block of a shelter: 0 nothing that a hand cannot clear away, 1 frame, 2 covered, -1 something else that is in the way.</summary>
     int State(BlockPos p) { if (Ba.GetBlockEntity(p) is BlockEntityMicroBlock m) return m.BlockName switch { Frame => 1, Done => 2, _ => -1 }; return Clear(p) || Ba.GetBlock(p).BlockMaterial == EnumBlockMaterial.Leaves ? 0 : -1; }
     const string Frame = "Shelter frame", Done = "Shelter";

@@ -41,6 +41,11 @@ public class Footing(ICoreAPI api)
         while (open.Count > 0 && cells != null) foreach (var n in Steps(open.Dequeue())) if (cells.Add(n)) { if (cells.Count >= Roomy || Ba.GetChunkAtBlockPos(n) == null) { cells = null; break; } open.Enqueue(n); }
         known[from.Copy()] = (now + 20000, cells); return cells;
     }
+    /// <summary>All the ground round here that can be walked to and back again without a climb or a drop.</summary>
+    public HashSet<BlockPos> Ground(BlockPos from, int far)
+    {
+        var all = new HashSet<BlockPos>(); if (Foot(from) is not { } at) return all; all.Add(at); var open = new Queue<BlockPos>(); open.Enqueue(at); while (open.Count > 0 && all.Count < 9000) { var c = open.Dequeue(); foreach (var n in Steps(c)) if (n.Y >= c.Y - 1 && Math.Abs(n.X - from.X) <= far && Math.Abs(n.Z - from.Z) <= far && Ba.GetBlock(n.DownCopy(), BlockLayersAccess.Fluid).Id == 0 && all.Add(n)) open.Enqueue(n); } return all;
+    }
     /// <summary>The spot somebody is standing on, which on a slab or a field is inside the block.</summary>
     BlockPos? Spot(BlockPos p) { for (int y = 1; y >= -2; y--) if (Stand(p.UpCopy(y))) return p.UpCopy(y); return null; }
     /// <summary>The same for somebody who may be on the edge of a block, over the one beside it.</summary>

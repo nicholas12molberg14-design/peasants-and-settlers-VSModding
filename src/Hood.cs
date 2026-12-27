@@ -5,7 +5,7 @@ using Vintagestory.API.MathTools;
 namespace Hearthfolk;
 
 /// <summary>What a shelter is made of. Each is a block whose look the carving borrows.</summary>
-public enum Stuff : byte { None, Pole, Rod, Straw, OldStraw, Bough, Turf }
+public enum Stuff : byte { None, Pole, Rod, Straw, OldStraw, Bough, Turf, Daub, Rock, Rubble }
 
 /// <summary>
 /// One shelter, as one shape. Poles are set in the ground in a curve round the windward side of a fire and bent in over the people.

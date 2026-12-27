@@ -1,0 +1,219 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using Vintagestory.API.Common;
+using Vintagestory.API.Common.Entities;
+using Vintagestory.API.Datastructures;
+using Vintagestory.API.MathTools;
+using Vintagestory.API.Server;
+using Vintagestory.GameContent;
+
+namespace Hearthfolk;
+
+/// <summary>Somewhere people have settled: the fire it began at, what they have built and are building, and what has happened to them there.</summary>
+public class Place(BlockPos centre)
+{
+    public readonly BlockPos Centre = centre; public readonly List<Work> Works = []; public readonly List<(float x, float z, double day, float weight)> Attacks = []; public double Meet, Came; public BlockPos? Road; public long Alarm = -99999999;
+    public List<EntityBehaviorBody> People = []; public readonly Dictionary<string, BlockPos> Own = []; public string Said = "";
+    public IEnumerable<Building> Houses => Works.OfType<Building>(); public IEnumerable<Building> Stores => Houses.Where(h => h.Boxes.Count > 0 && h.Cells.Any(c => c.Job == Job.Put && c.Done && h.Boxes.Contains(c.Pos))); public Pit? Pit => Works.OfType<Pit>().FirstOrDefault(p => p.Finished || p.Ever); public Ring? Wall => Works.OfType<Ring>().FirstOrDefault();
+    public float Stock, Holds; public long Counted = -99999999;
+    public bool In(Vec3d at) => Wall is { } w && w.Progress is var (d, a) && d > a * .5f && w.Holds(at.X, at.Z);
+    /// <summary>What the last while has taught them to expect, by direction. Old frights fade.</summary>
+    public float Threat(double now, float? toward = null) => Attacks.Sum(a => a.weight * (float)Math.Exp(-(now - a.day) / 12) * (toward is { } t ? (float)Math.Exp(2 * (Math.Cos(Math.Atan2(a.z - Centre.Z, a.x - Centre.X) - t) - 1)) : 1));
+    public float Worst(double now) => Enumerable.Range(0, 16).Select(i => i * .3927f).MaxBy(t => Threat(now, t));
+}
+
+/// <summary>Finds out where people have settled, gets them together now and then, and works out from what each has been through what they would build next. Nothing here has a plan of its own.</summary>
+public class Places(ICoreServerAPI api, HearthfolkSystem sys)
+{
+    public readonly Yard Yard = new(api, sys); public readonly List<Place> All = []; const int Span = 64; double hour = -1; IGameCalendar Cal => api.World.Calendar; Random Rand => api.World.Rand;
+    void Say(string s) => api.Logger.Notification("[" + HearthfolkSystem.Id + "] " + s);
+    /// <summary>The place this fire belongs to, if there is one.</summary>
+    public Place? At(BlockPos? fire) { if (fire == null) return null; Place? best = null; double bd = Span; foreach (var p in All) { double d = Math.Sqrt((p.Centre.X - fire.X) * (double)(p.Centre.X - fire.X) + (p.Centre.Z - fire.Z) * (double)(p.Centre.Z - fire.Z)); if (d < bd && p.Centre.dimension == fire.dimension) { bd = d; best = p; } } return best; }
+    /// <summary>Whether this ground is spoken for by something they mean to build.</summary>
+    public bool Taken(BlockPos p) => All.Any(a => Math.Abs(a.Centre.X - p.X) < 100 && Math.Abs(a.Centre.Z - p.Z) < 100 && a.Works.Any(w => w.Over(p.X, p.Z, 1)));
+    static float Far(BlockPos a, Vec3d b) => (float)Math.Sqrt((a.X + .5 - b.X) * (a.X + .5 - b.X) + (a.Z + .5 - b.Z) * (a.Z + .5 - b.Z));
+
+    /// <summary>Once a second or so.</summary>
+    public void Tick()
+    {
+        var folk = api.World.LoadedEntities.Values.Where(e => e.Alive).Select(e => e.GetBehavior<EntityBehaviorBody>()).Where(b => b != null).ToList(); foreach (var p in All) p.People.Clear();
+        foreach (var b in folk) { if ((At(b.Home) ?? At(b.Hearth)) is not { } p) continue; p.People.Add(b);
+            // what they have built holds them there, until it holds nothing to eat and they are starving
+            if (b.Lean > .88f && p.Stock < 200) b.Home = null; else if (b.Home == null && b.Lean < .7f && p.Works.Count > 0) b.Home = p.Centre; }
+        // three round one fire is the beginning of somewhere
+        foreach (var g in folk.Where(b => b.Hearth != null && At(b.Hearth) == null && At(b.Home) == null && b.Hearth.DistanceTo(b.entity.Pos.AsBlockPos) < 60).GroupBy(b => b.Hearth!.ToString()).Where(g => g.Count() >= 3)) { var p = new Place(g.First().Hearth!.Copy()) { Meet = Cal.TotalDays, Came = Cal.TotalDays }; p.People.AddRange(g); All.Add(p); break; }
+        foreach (var p in All) { if (p.People.Count > 0) Gather(p); Count(p); }
+        double now = Cal.TotalHours; if (hour < 0) hour = now; if (now - hour >= 1) { hour = now; foreach (var p in All) Newcomers(p); sys.Paths.Fade(); }
+    }
+
+    // ---- what they have put by
+    public IEnumerable<BlockEntityContainer> Boxes(Place p) => p.Stores.SelectMany(s => s.Boxes).Select(b => Yard.Ba.GetBlockEntity(b)).OfType<BlockEntityContainer>();
+    void Count(Place p)
+    {
+        if (Yard.Now - p.Counted < 15000) return; p.Counted = Yard.Now; float food = 0, room = 0; foreach (var b in Boxes(p)) foreach (var s in b.Inventory) if (s.Empty) room += 32 * 90; else food += Surroundings.Eaten(s.Itemstack.Collectible) * s.StackSize; p.Stock = food; p.Holds = food + room;
+    }
+    /// <summary>What they would like to have in the store: enough to last the rest of the cold, or until the next harvest.</summary>
+    public float Wish(Place p) { double y = Cal.DayOfYear / (double)Cal.DaysPerYear; float days = (float)Cal.DaysPerYear * (y is > .4 and < .92 ? .3f : .12f); return Math.Max(3, p.People.Count) * 900 * days; }
+
+    // ---- coming together
+    /// <summary>Whether tonight is an evening for it.</summary>
+    public bool Meeting(Place p)
+    {
+        if (p.People.Count < 3) return false; double d = Cal.TotalDays; bool idle = p.Works.All(w => w.Ever || w.Finished) && d >= p.Meet - 1.6; return (d >= p.Meet || idle) && Cal.HourOfDay is > 18.2f and < 21.5f || idle && Cal.HourOfDay is > 6.5f and < 8.5f;
+    }
+    void Gather(Place p)
+    {
+        if (!Meeting(p)) return; int here = p.People.Count(b => Far(p.Centre, b.entity.Pos.XYZ) < 9 && b.Resting | b.entity.Pos.Motion.Length() < .01); bool late = Cal.HourOfDay is > 20.6f or > 7.8f and < 9;
+        if (here < (late ? 2 : Math.Max(3, (int)(p.People.Count * .7f)))) return; p.Meet = Math.Floor(Cal.TotalDays) + 2; var heard = p.People.Where(b => Far(p.Centre, b.entity.Pos.XYZ) < 12).ToList(); Settle(p, heard);
+    }
+    /// <summary>Each speaks from what they have been through: cold nights, empty bellies, frights. What would do them all the most good for the work it takes is what they set about.</summary>
+    void Settle(Place p, List<EntityBehaviorBody> voices)
+    {
+        int n = p.People.Count, open = p.Works.Count(w => !w.Finished && !w.Ever); if (open >= 1 + n / 7) { Say($"{n} people talked it over and will finish what they have begun"); return; }
+        double now = Cal.TotalDays; int beds = p.Houses.Sum(h => h.Beds.Count); var stores = p.Houses.Where(h => h.Boxes.Count > 0).ToList(); float grown = 0, grain = 0; foreach (var (pos, b) in sys.Fields.Growing) if (Far(p.Centre, pos.ToVec3d()) < Span) { float f = sys.Fields.Feeds(b); grown += f; if (b is BlockCrop && sys.Fields.Grain(b)) grain += f; }
+        float carried = p.People.Sum(b => b.entity.GetBehavior<EntityBehaviorVillagerInv>()?.Inventory.Where(s => !s.Empty).Sum(s => Surroundings.Eaten(s.Itemstack.Collectible) * s.StackSize) ?? 0), threat = p.Threat(now), room = p.Holds - p.Stock + stores.Where(s => !s.Finished).Sum(s => s.Boxes.Count * 40000f), most = p.Stock + grown + carried;
+        bool pit = p.Works.Any(w => w is Pit), wall = p.Wall != null; var ideas = new List<(string what, float good, float hours, System.Func<string?> plan)>();
+        float Of(System.Func<EntityBehaviorBody, float> f) => voices.Count == 0 ? 0 : voices.Average(f);
+        if (beds < n) ideas.Add(("a hut", Of(b => (p.Own.ContainsKey(b.Person) ? .2f : 1) * GameMath.Clamp((21 - b.Night) / 9, .25f, 1.6f)) * Math.Min(1, (n - beds) / 4f + .4f), 30, () => House(p, "hut", 5, GameMath.Clamp(2 + (n - beds + 1) / 2, 4, 5), 2, 0)));
+        if (most > 0 && room < grown + carried) { bool silo = grain > .55f * grown && stores.Count > 0; ideas.Add((silo ? "a silo" : "a granary", Of(b => .35f + 1.4f * b.Lean) * Math.Min(1.5f, most / (n * 1500f)), 22, () => silo ? House(p, "silo", 3, 3, 3, 3) : House(p, "granary", 5, 4, 2, GameMath.Clamp(n / 2, 3, 6)))); }
+        float walls = Of(b => b.Fear * 1.3f + Math.Min(.6f, threat * .06f)); if (!wall && pit && p.Pit != null) ideas.Add(("a wall", walls + .1f, 60, () => Round(p)));
+        if (!pit) ideas.Add(("a stone pit", .6f * walls + (beds >= n ? .3f : .05f), 14, () => Dig(p)));
+        if (n >= 10 && !p.Houses.Any(h => h.Use == "hall")) ideas.Add(("a hall", .5f, 45, () => House(p, "hall", 7, Math.Clamp(n / 2 + 3, 9, 13), 3, 0)));
+        foreach (var (what, good, hours, plan) in ideas.OrderByDescending(i => i.good / (i.hours + 12)))
+        {
+            if (good < .08f || plan() is not { } spec) continue; var w = Make(spec); w.Worth = GameMath.Clamp(.55f + good, .6f, 1.6f); p.Works.Add(w); p.Said = what;
+            Say($"{voices.Count} of {n} people talked it over and settled on {what} at {w.At.X}, {w.At.Y}, {w.At.Z}: {string.Join(", ", ideas.OrderByDescending(i => i.good / (i.hours + 12)).Select(i => $"{i.what} {i.good:0.00} for {i.hours:0}h"))}. Beds {beds}, stored {p.Stock:0} of {p.Holds:0}, in the ground {grown:0}, threat {threat:0.0}"); return;
+        }
+        Say($"{voices.Count} of {n} people talked it over and could not find anything worth doing, or anywhere to do it: {string.Join(", ", ideas.Select(i => $"{i.what} {i.good:0.00}"))}");
+    }
+    /// <summary>Puts something up in one go, for somebody who wants to see it. Null if it worked, and otherwise why not.</summary>
+    public string? Raise(BlockPos near, string what)
+    {
+        var p = At(near); if (p == null) All.Add(p = new Place(near.Copy()) { Meet = Cal.TotalDays, Came = Cal.TotalDays }); int n = Math.Max(5, p.People.Count);
+        if (what == "wall" && !p.Works.Any(w => w is Pit)) return "They need to know their stone first: raise a pit."; var spec = what switch { "hut" => House(p, "hut", 5, 5, 2, 0), "granary" => House(p, "granary", 5, 4, 2, 6), "silo" => House(p, "silo", 3, 3, 3, 3), "hall" => House(p, "hall", 7, 11, 3, 0), "pit" => Dig(p), "wall" => Round(p), _ => null };
+        if (spec == null) return "There is no room for that here."; var made = Make(spec); p.Works.Add(made); for (int i = 0; i < 4000 && !made.Finished; i++) { var ready = made.Ready(40).ToList(); if (ready.Count == 0) break; foreach (var c in ready) made.Do(c, null); made.Again(); } return null;
+    }
+    public string Tell(BlockPos near) => At(near) is not { } p ? "Nobody has settled here." : $"{p.People.Count} people. In the stores {p.Stock:0} of {p.Holds:0}. Hunger {100 * p.People.Select(b => b.Lean).DefaultIfEmpty().Average():0}%, fear {100 * p.People.Select(b => b.Fear).DefaultIfEmpty().Average():0}%, trouble lately {p.Threat(Cal.TotalDays):0.0}. " + (p.Works.Count == 0 ? "Nothing built yet." : string.Join(", ", p.Works.Select(w => w.Finished ? w.Name : $"{w.Name} {100 * w.Progress.done / Math.Max(1, w.Progress.all)}% up"))) + (p.Said.Length > 0 ? $". Last settled on {p.Said}." : ".");
+    public Work Make(string spec) => spec.Split(' ')[0] switch { "wall" => new Ring(Yard, spec), "pit" => new Pit(Yard, spec), _ => new Building(Yard, spec) };
+
+    // ---- where to put it
+    public string? House(Place p, string use, int w, int d, int h, int boxes)
+    {
+        var c = p.Centre; bool rockUp = p.Pit != null; string rock = p.Pit?.Rock ?? Rocks(p) ?? "granite"; float wet = p.People.Select(b => b.Lately.Wet).DefaultIfEmpty(.3f).Average(); (float score, BlockPos at, int turn)? best = null; No.Clear(); walks = sys.Footing.Ground(c.AddCopy(1, 0, 0), 48);
+        for (int i = 0; i < 260; i++)
+        {
+            double a = Rand.NextDouble() * 6.283, r = 9 + Rand.NextDouble() * (10 + 5 * Math.Sqrt(p.Works.Count) + i / 12f); int turn = Facing(-Math.Cos(a), -Math.Sin(a)); bool side = (turn & 1) == 1; int fw = side ? d : w, fd = side ? w : d; int x0 = c.X + (int)(Math.Cos(a) * r) - fw / 2, z0 = c.Z + (int)(Math.Sin(a) * r) - fd / 2;
+            if (Fit(p, x0, z0, fw, fd, h) is not var (y, cost)) continue; float s = cost + (float)r * .8f + 1.5f * Math.Abs(y - c.Y); if (best == null || s < best.Value.score) best = (s, new BlockPos(x0, y, z0, c.dimension), turn);
+        }
+        if (best is not { } b || b.score > 110) { Say($"nowhere for a {use}: {string.Join(", ", No.Select(n => $"{n.Key} {n.Value}"))}"); return null; } return string.Create(CultureInfo.InvariantCulture, $"{use} {b.at.X} {b.at.Y} {b.at.Z} {b.at.dimension} {b.turn} {w} {d} {h} {wet:0.###} {(rockUp ? 1 : 0)} {Woods(p)} {rock} {Rand.Next(9999)} {boxes}");
+    }
+    static int Facing(double x, double z) => Math.Abs(x) > Math.Abs(z) ? x > 0 ? 1 : 3 : z > 0 ? 2 : 0;
+    /// <summary>The floor height that moves the least earth, and how much it still moves. Null where a tree, water, a crop, somebody's claim or another building is in the way.</summary>
+    (int y, float cost)? Fit(Place p, int x0, int z0, int w, int d, int h)
+    {
+        int dim = p.Centre.dimension; var g = new List<int>(); foreach (var o in p.Works) for (int x = x0 - 1; x <= x0 + w; x += 2) for (int z = z0 - 1; z <= z0 + d; z += 2) if (o.Over(x, z, 1)) return Nope("taken");
+        var q = new BlockPos(dim); for (int x = x0 - 1; x <= x0 + w; x++) for (int z = z0 - 1; z <= z0 + d; z++)
+        {
+            int y = Yard.Ground(x, z, dim); q.Set(x, y + 1, z); if (g.Count > 0 && Math.Abs(y - g[0]) > 4) return Nope("steep"); if (Yard.Wet(x, z, dim)) return Nope("water"); if (sys.Fields.Ours(q)) return Nope("crops"); g.Add(y); if (Yard.World.Claims.Get(q)?.Length > 0) return null;
+            for (int k = 1; k <= h + 2; k++) { q.Y = y + k; if (Yard.Hard(q)) return Nope(Yard.Ba.GetBlock(q).Code.Path); }
+        }
+        foreach (var f in sys.Around.Fires(new Vec3d(x0 + w / 2.0, g[0], z0 + d / 2.0), 9, dim)) if (f.Pos.X > x0 - 4 && f.Pos.X < x0 + w + 3 && f.Pos.Z > z0 - 4 && f.Pos.Z < z0 + d + 3) return Nope("fire");
+        g.Sort(); int mid = g[g.Count / 2]; if (!Enumerable.Range(-1, w + 2).SelectMany(x => new[] { (x, -1), (x, d) }).Any(o => Enumerable.Range(0, 3).Any(k => walks.Contains(new BlockPos(x0 + o.x, mid + k, z0 + o.Item2, dim))))) return Nope("out of reach"); float cost = g.Sum(v => Math.Abs(v - mid)) * .8f; return g[^1] - mid > 3 || mid - g[0] > 3 ? Nope("uneven") : (mid + 1, cost);
+    }
+    HashSet<BlockPos> walks = []; readonly Dictionary<string, int> No = []; (int, float)? Nope(string why) { No[why] = No.GetValueOrDefault(why) + 1; return null; }
+    string Woods(Place p) { var trees = new Dictionary<string, int>(); foreach (var t in sys.Around.Things(p.Centre.ToVec3d(), 40, p.Centre.dimension)) if (Yard.Ba.GetBlock(t) is BlockLog b && b.Variant["wood"] is { } w && Yard.Find($"log-placed-{w}-ud") != null) trees[w] = trees.GetValueOrDefault(w) + 1; return trees.Count == 0 ? "oak" : trees.MaxBy(t => t.Value).Key; }
+    string? Rocks(Place p) { for (int i = 0; i < 40; i++) if (Yard.Rock(p.Centre.X + Rand.Next(-40, 41), p.Centre.Z + Rand.Next(-40, 41), p.Centre.dimension) is var (r, _)) return r; return null; }
+    /// <summary>Stone near the top, not too far to carry from, and out of the way of everything else.</summary>
+    public string? Dig(Place p)
+    {
+        (float score, string spec)? best = null; var c = p.Centre; walks = sys.Footing.Ground(c.AddCopy(1, 0, 0), 56); string wood = Woods(p); for (int i = 0; i < 400; i++)
+        {
+            double a = Rand.NextDouble() * 6.283, r = 20 + Rand.NextDouble() * 34; int x = c.X + (int)(Math.Cos(a) * r), z = c.Z + (int)(Math.Sin(a) * r); if (Yard.Rock(x, z, c.dimension) is not var (rock, soil)) continue; int turn = Facing(-Math.Cos(a), -Math.Sin(a)), deep = Math.Clamp(soil + 2, 3, 6), len = deep + 2; bool side = (turn & 1) == 1;
+            if (Fit(p, x, z, side ? len : 3, side ? 3 : len, 2) is not var (y, cost)) continue; float s = (float)r * .5f + cost + deep * 4 + Math.Abs(y - c.Y); if (best == null || s < best.Value.score) best = (s, $"pit {x} {y - 1} {z} {c.dimension} {turn} {deep} {rock} {wood}");
+        }
+        return best?.spec;
+    }
+    /// <summary>Round everything that stands, and open where the most feet have gone.</summary>
+    public string Round(Place p)
+    {
+        const int N = 32; var reach = new float[N]; var c = p.Centre; double now = Cal.TotalDays; for (int i = 0; i < N; i++) reach[i] = 15;
+        foreach (var w in p.Works.Where(w => w is Building)) { var m = ((Building)w).Middle; float far = Far(c, m) + w.Radius + 5; double a = Math.Atan2(m.Z - c.Z, m.X - c.X); for (int i = 0; i < N; i++) { double off = Math.Abs(GameMath.AngleRadDistance((float)a, i * 6.2831855f / N)); if (off < 1.2) reach[i] = Math.Max(reach[i], far * (float)Math.Cos(off * .7)); } }
+        for (int k = 0; k < 4; k++) { var o = (float[])reach.Clone(); for (int i = 0; i < N; i++) reach[i] = Math.Max(o[i], (o[(i + 1) % N] + o[(i + N - 1) % N]) / 2); }
+        // not through the pit, and not down into water where a little less would do
+        for (int i = 0; i < N; i++) { double t = i * 6.2831855 / N; for (int k = 0; k < 6; k++) { int x = c.X + (int)(Math.Cos(t) * reach[i]), z = c.Z + (int)(Math.Sin(t) * reach[i]); if (p.Works.Any(w => w is Pit && w.Over(x, z, 2)) || Yard.Wet(x, z, c.dimension) && k < 3) reach[i] += 1.5f; } }
+        float R(double t) { double k = (t / 6.2831855 % 1 + 1) % 1 * N; int i = (int)k; return (float)(reach[i % N] * (1 - (k - i)) + reach[(i + 1) % N] * (k - i)); }
+        var trod = Enumerable.Range(0, 72).Select(i => (t: i * 6.2831855f / 72, w: sys.Paths.Worn(new Vec3d(c.X + Math.Cos(i * 6.2831855 / 72) * R(i * 6.2831855 / 72), c.Y, c.Z + Math.Sin(i * 6.2831855 / 72) * R(i * 6.2831855 / 72)), 3))).ToList(); var gates = new List<float>();
+        foreach (var (t, w) in trod.OrderByDescending(x => x.w)) { if (gates.Count >= 4 || gates.Count >= 2 && w < 6) break; if (gates.All(g => Math.Abs(GameMath.AngleRadDistance(g, t)) > (gates.Count < 2 ? 1.8f : 1.1f))) gates.Add(t); }
+        return string.Create(CultureInfo.InvariantCulture, $"wall {c.X} {c.Y} {c.Z} {c.dimension} {p.Works.OfType<Pit>().First().Rock} {p.Worst(now):0.##} ") + string.Join(",", gates.Select(g => g.ToString("0.##", CultureInfo.InvariantCulture))) + " " + string.Join(",", reach.Select(r => r.ToString("0.#", CultureInfo.InvariantCulture)));
+    }
+
+    // ---- the bed that is theirs
+    /// <summary>Whoever has none takes the nearest that nobody else sleeps in.</summary>
+    public BlockPos? Bed(Place p, EntityBehaviorBody b)
+    {
+        if (p.Own.TryGetValue(b.Person, out var mine) && p.Houses.Any(h => h.Beds.Contains(mine))) return mine; var alive = p.People.Select(x => x.Person).ToHashSet(); foreach (var k in p.Own.Keys.Where(k => !alive.Contains(k)).ToList()) p.Own.Remove(k);
+        var free = p.Houses.Where(h => h.Ever || h.Finished).SelectMany(h => h.Beds).Where(q => !p.Own.ContainsValue(q)).ToList(); if (free.Count == 0) return null; return p.Own[b.Person] = free.MinBy(q => q.DistanceTo(b.entity.Pos.AsBlockPos))!;
+    }
+
+    // ---- frights
+    public void Hurt(EntityBehaviorBody b, Entity by, float how)
+    {
+        b.Fear += how; foreach (var e in api.World.GetEntitiesAround(b.entity.Pos.XYZ, 16, 6, e => e != b.entity)) if (e.GetBehavior<EntityBehaviorBody>() is { } saw) saw.Fear += how * .3f;
+        if ((At(b.Home) ?? At(b.Hearth)) is { } p) { p.Alarm = Yard.Now; p.Attacks.Add(((float)by.Pos.X, (float)by.Pos.Z, Cal.TotalDays, how * 2)); if (p.Attacks.Count > 60) p.Attacks.RemoveAt(0); }
+    }
+
+    // ---- newcomers
+    /// <summary>Word gets about that somewhere has food to spare and a dry bed. People set off for it from out of sight and walk in.</summary>
+    void Newcomers(Place p)
+    {
+        int n = p.People.Count; if (n == 0 || n >= 60 || Cal.HourOfDay is < 7 or > 15 || Cal.TotalDays - p.Came < 1.5) return; int beds = p.Houses.Where(h => h.Finished).Sum(h => h.Beds.Count);
+        float fed = p.People.Average(b => 1 - b.Lean), spare = p.Stock / (n * 900f), chance = .035f * Math.Max(0, fed * 2 - .7f) * (n < 10 ? 1 : .4f) + .05f * Math.Min(3, spare / 4) + .05f * Math.Max(0, beds - n) / 4f; chance *= Math.Max(.1f, 1 - p.Threat(Cal.TotalDays) * .05f); if (Rand.NextDouble() > chance) return;
+        if (Walkers(p) is not { } from) return; int come = 1 + Rand.Next(Math.Min(3, 1 + (int)(spare / 3) + Math.Max(0, beds - n) / 2)); p.Came = Cal.TotalDays; p.Road ??= from; var new_ = sys.Arrive(from.ToVec3d(), come, from.dimension);
+        foreach (var e in new_) if (e.GetBehavior<EntityBehaviorBody>() is { } b) { b.Hearth = p.Centre; b.Home = p.Centre; b.Fear = (float)Rand.NextDouble() * .4f; } Say($"{new_.Count} more set out for the place at {p.Centre.X}, {p.Centre.Y}, {p.Centre.Z} from {Far(p.Centre, from.ToVec3d()):0} blocks off (stored {p.Stock:0}, beds {beds} for {n})"); Arrived?.Invoke(new_);
+    }
+    public Action<List<Entity>>? Arrived;
+    /// <summary>Dry ground a good way off that no player can see, near the way others came if there is one, and with a way in.</summary>
+    BlockPos? Walkers(Place p)
+    {
+        for (int i = 0; i < 40; i++)
+        {
+            double a = p.Road != null && i < 20 ? Math.Atan2(p.Road.Z - p.Centre.Z, p.Road.X - p.Centre.X) + (Rand.NextDouble() - .5) * .15 : Rand.NextDouble() * 6.283, r = 80 + Rand.NextDouble() * 30 - i * .6; int x = p.Centre.X + (int)(Math.Cos(a) * r), z = p.Centre.Z + (int)(Math.Sin(a) * r); var q = new BlockPos(x, 0, z, p.Centre.dimension); if (Yard.Ba.GetChunkAtBlockPos(new BlockPos(x, p.Centre.Y, z, p.Centre.dimension)) == null) continue;
+            q.Y = Yard.Ground(x, z, q.dimension) + 1; if (Yard.Wet(x, z, q.dimension) || !sys.Footing.Stand(q) || Math.Abs(q.Y - p.Centre.Y) > 25 || sys.Footing.ShutIn(q) || api.World.AllOnlinePlayers.Any(u => u.Entity?.Pos.DistanceTo(q.ToVec3d()) < 70)) continue; return q;
+        }
+        return null;
+    }
+
+    // ---- kept with the world
+    const string Key = HearthfolkSystem.Id + ":places"; static string N(double d) => d.ToString("0.###", CultureInfo.InvariantCulture); static double D(string s) => double.Parse(s, CultureInfo.InvariantCulture);
+    public void Save() => api.WorldManager.SaveGame.StoreData(Key, All.Select(p => string.Join("\n", new[] { $"at {p.Centre.X} {p.Centre.Y} {p.Centre.Z} {p.Centre.dimension} {N(p.Meet)} {N(p.Came)}" }.Concat(p.Road is { } r ? [$"road {r.X} {r.Y} {r.Z}"] : []).Concat(p.Attacks.Select(a => $"hurt {N(a.x)} {N(a.z)} {N(a.day)} {N(a.weight)}")).Concat(p.Own.Select(o => $"bed {o.Key} {o.Value.X} {o.Value.Y} {o.Value.Z}")).Concat(p.Works.Select(w => $"work {N(w.Worth)} {(w.Ever ? 1 : 0)} {w.Spec}")))).ToList());
+    public void Load()
+    {
+        foreach (var s in api.WorldManager.SaveGame.GetData<List<string>>(Key) ?? [])
+        {
+            Place? p = null; foreach (var line in s.Split('\n')) { var a = line.Split(' '); switch (a[0]) { case "at": All.Add(p = new Place(new BlockPos((int)D(a[1]), (int)D(a[2]), (int)D(a[3]), (int)D(a[4]))) { Meet = D(a[5]), Came = D(a[6]) }); break; case "road": p!.Road = new BlockPos((int)D(a[1]), (int)D(a[2]), (int)D(a[3]), p.Centre.dimension); break; case "hurt": p!.Attacks.Add(((float)D(a[1]), (float)D(a[2]), D(a[3]), (float)D(a[4]))); break; case "bed": p!.Own[a[1]] = new BlockPos((int)D(a[2]), (int)D(a[3]), (int)D(a[4]), p.Centre.dimension); break; case "work": waiting.Add((p!, (float)D(a[1]), a[2] == "1", string.Join(' ', a.Skip(3)))); break; } }
+        }
+    }
+    // a plan can only be laid out again once the ground it is on has been loaded
+    readonly List<(Place p, float worth, bool ever, string spec)> waiting = [];
+    public void Wake() { foreach (var w in waiting.ToList()) { var a = w.spec.Split(' '); int x = int.Parse(a[1]), y = int.Parse(a[2]), z = int.Parse(a[3]), dim = int.Parse(a[4]), r = a[0] == "wall" ? 64 : 24; bool all = true; for (int i = -r; i <= r; i += 16) for (int k = -r; k <= r; k += 16) all &= Yard.Ba.GetMapChunkAtBlockPos(new BlockPos(x + i, y, z + k, dim)) != null; if (!all) continue; waiting.Remove(w); var made = Make(w.spec); made.Worth = w.worth; made.Ever = w.ever; w.p.Works.Add(made); } }
+}
+
+/// <summary>Feet wear the ground. Grass goes first, then the turf thins, and a way that many use becomes a bare path. Where nobody goes any more the game grows it over again.</summary>
+public class Paths(ICoreServerAPI api)
+{
+    readonly Dictionary<BlockPos, float> worn = []; static readonly string[] Cover = ["normal", "sparse", "verysparse", "none"];
+    public void Step(BlockPos under)
+    {
+        var ba = api.World.BlockAccessor; var b = ba.GetBlock(under); if (b.BlockMaterial != EnumBlockMaterial.Soil || b.EntityClass != null) return; float w = worn[under] = worn.GetValueOrDefault(under) + 1;
+        if (w > 3 && ba.GetBlock(under.UpCopy()).Code.Path.StartsWith("tallgrass")) ba.SetBlock(0, under.UpCopy()); if (b.Variant["grasscoverage"] is not { } c) return; int at = Array.IndexOf(Cover, c), to = w > 40 ? 3 : w > 22 ? 2 : w > 9 ? 1 : 0; if (at < 0 || to <= at) return;
+        if (ba.GetBlock(b.CodeWithVariant("grasscoverage", Cover[at + 1])) is { Id: > 0 } bare) ba.SetBlock(bare.Id, under);
+    }
+    /// <summary>Called every hour.</summary>
+    public void Fade() { foreach (var k in worn.Keys.ToList()) { float w = worn[k] * .9965f - .004f; if (w <= 0) worn.Remove(k); else worn[k] = w; } }
+    public float Worn(Vec3d at, int range) { float s = 0; foreach (var (p, w) in worn) if (Math.Abs(p.X - at.X) <= range && Math.Abs(p.Z - at.Z) <= range) s += w; return s; }
+    public int Bare => worn.Count(w => w.Value > 22);
+    const string Key = HearthfolkSystem.Id + ":paths"; public void Save() => api.WorldManager.SaveGame.StoreData(Key, worn.Where(w => w.Value > 5).Select(w => $"{w.Key.X} {w.Key.Y} {w.Key.Z} {w.Key.dimension} {(int)w.Value}").ToList());
+    public void Load() { foreach (var s in api.WorldManager.SaveGame.GetData<List<string>>(Key) ?? []) { var a = s.Split(' ').Select(int.Parse).ToArray(); worn[new BlockPos(a[0], a[1], a[2], a[3])] = a[4]; } }
+}

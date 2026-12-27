@@ -9,7 +9,7 @@ using Vintagestory.GameContent;
 namespace Hearthfolk;
 
 /// <summary>What somebody gets out of a block, with bare hands or with a tool. Read from the block's own drops, nutrition and burning properties, so blocks from other mods count too.</summary>
-public readonly record struct Gives(float Satiety, float BurnSeconds, float Work, string? FoodCode, bool Fruits, int Straw = 0, CollectibleObject? Stone = null, bool Tree = false, float Sticks = 0, bool Root = false, CollectibleObject? Seed = null, float Seeds = 0);
+public readonly record struct Gives(float Satiety, float BurnSeconds, float Work, string? FoodCode, bool Fruits, int Straw = 0, CollectibleObject? Stone = null, bool Tree = false, float Sticks = 0, bool Root = false, CollectibleObject? Seed = null, float Seeds = 0, float Logs = 0, float Stones = 0);
 
 /// <summary>What lies around, remembered per 16x16 patch and looked at again now and then. Everyone shares one look, so a crowd costs no more than one pair of eyes.</summary>
 public class Surroundings(ICoreServerAPI api, Tools tools, Fields fields)
@@ -53,16 +53,16 @@ public class Surroundings(ICoreServerAPI api, Tools tools, Fields fields)
         // loose, soft, growing things only: nothing placed, nothing that needs a tool
         if (b.RequiredMiningTier > 0 || b.Resistance > 2 || b.Variant["type"] == "placed" || b.EntityClass != null && b is not BlockReeds) return default;
         if (b.BlockMaterial is not (EnumBlockMaterial.Plant or EnumBlockMaterial.Leaves) && !b.Code.Path.StartsWith("loose")) return default;
-        float sat = 0, burn = 0, sticks = 0, seeds = 0; CollectibleObject? seed = null; string? food = null; CollectibleObject? stone = null;
+        float sat = 0, burn = 0, sticks = 0, seeds = 0, stones = 0; CollectibleObject? seed = null; string? food = null; CollectibleObject? stone = null;
         foreach (var d in b.Drops ?? []) if ((d.Tool == null || d.Tool == tool?.Tool) && d.ResolvedItemstack?.Collectible is { } c)
         {
-            float n = Math.Min(12, d.Quantity.avg) * d.ResolvedItemstack.StackSize; if (tools.Useful(c)) { stone = c; continue; } if (d.Tool != null) continue; if (fields.Of(c) != null) { seed = c; seeds += n; if (c.NutritionProps == null) continue; }
+            float n = Math.Min(12, d.Quantity.avg) * d.ResolvedItemstack.StackSize; if (c.Code.Path.StartsWith("stone-")) stones += n; if (tools.Useful(c)) { stone = c; continue; } if (d.Tool != null) continue; if (fields.Of(c) != null) { seed = c; seeds += n; if (c.NutritionProps == null) continue; }
             if (b is BlockCrop) n *= BlockCrop.WildCropDropMul; // the game gives this much of a wild one, and all of one that was sown
             if (c.NutritionProps is { Satiety: > 0 } nu && nu.FoodCategory != EnumFoodCategory.NoNutrition) { sat += n * nu.Satiety; food = c.Code.ToString(); } else if (Cooked(c) is { } meal) { sat += n * meal.satiety * .8f; food = meal.food.Code.ToString(); } else { burn += n * Burn(c); if (c.Code.Path == "stick") sticks += n; }
         }
         int straw = Craft.Stalks(b); bool cut = straw > 0 && tool != null && b.Drops!.Any(d => d.Tool == tool.Tool && Craft.Straw(d.Code?.Path));
         // torn out by hand, half the stalks are wasted and it hurts; a blade takes them at a stroke
-        return sat <= 0 && burn < 2 && straw == 0 && stone == null && seed == null ? default : new(sat, burn, cut ? .5f + b.Resistance * 2 / speed : 1 + b.Resistance * 2 / speed + 2 * straw, food, false, cut ? 2 * straw : straw, stone, false, sticks, false, seed, seeds);
+        return sat <= 0 && burn < 2 && straw == 0 && stone == null && seed == null && stones == 0 ? default : new(sat, burn, cut ? .5f + b.Resistance * 2 / speed : 1 + b.Resistance * 2 / speed + 2 * straw, food, false, cut ? 2 * straw : straw, stone, false, sticks, false, seed, seeds, 0, stones);
     }
 
     Seen Look(int cx, int cz, int dim)
@@ -117,6 +117,11 @@ public class Surroundings(ICoreServerAPI api, Tools tools, Fields fields)
     readonly Dictionary<(int, int, int, int), long> cliffs = []; static (int, int, int, int) Crag(BlockPos p) => (p.X >> 4, p.Y >> 3, p.Z >> 4, p.dimension);
     public void Beaten(BlockPos p) => cliffs[Crag(p)] = api.World.ElapsedMilliseconds + 180000;
     public bool Sheer(BlockPos p) => cliffs.TryGetValue(Crag(p), out long t) && t > api.World.ElapsedMilliseconds;
+
+    // ground where somebody hungry looked and found nothing. They tell each other, and nobody goes there again for a day
+    readonly Dictionary<(int, int), double> bare = [];
+    public void Picked(Vec3d at) => bare[((int)at.X >> 5, (int)at.Z >> 5)] = api.World.Calendar.TotalDays + 1;
+    public bool Poor(Vec3d at) => bare.TryGetValue(((int)at.X >> 5, (int)at.Z >> 5), out double t) && t > api.World.Calendar.TotalDays;
 
     // people can see where somebody else is already heading
     public bool Free(BlockPos p, long who) => !taken.TryGetValue(p, out var t) || t.who == who || t.until < api.World.ElapsedMilliseconds;

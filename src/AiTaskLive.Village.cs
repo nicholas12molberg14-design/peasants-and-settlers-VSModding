@@ -1,0 +1,155 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Vintagestory.API.Common;
+using Vintagestory.API.Common.Entities;
+using Vintagestory.API.Config;
+using Vintagestory.API.MathTools;
+using Vintagestory.GameContent;
+
+namespace Hearthfolk;
+
+/// <summary>What there is to do once somewhere has become a place: building it, filling its stores, sitting down together and standing watch. Each is weighed against everything else, the same as picking a berry.</summary>
+public partial class AiTaskLive
+{
+    Places Places => HearthfolkSystem.Of(world)!.Places; Place? Place => Places.At(body.Home) ?? Places.At(body.Hearth);
+    /// <summary>What one more of each kind of stuff would be worth to them, for the work that is waiting on it.</summary>
+    readonly float[] want = new float[Goods.Kinds];
+    int Has(int good) => Pack.Where(s => Goods.Of(s.Itemstack.Collectible) == good).Sum(s => s.StackSize);
+    Item? Spear => Held.Find(t => Game.Flies(t) != null);
+
+    /// <summary>The pieces waiting to go up. Whoever has what the nearest takes does it, and whoever hasn't knows what is worth bringing.</summary>
+    void Toil(ref Act? best, Place place, Vec3d here, float dark)
+    {
+        var have = new int[Goods.Kinds]; for (int k = 0; k < have.Length; k++) have[k] = Has(k);
+        foreach (var w in place.Works.ToList())
+        {
+            if (w.Finished) continue; Cell? can = null; double cd = 1e9; float all = 26 * w.Worth * (w.Ever ? .5f : 1); int short_ = 0;
+            foreach (var c in w.Ready(16 + place.People.Count))
+            {
+                if (!Around.Free(c.Pos, entity.EntityId) || Hopeless(c.Pos)) continue; bool pays = true; for (int k = 0; k < have.Length; k++) if (c.Bill[k] > have[k]) pays = false;
+                if (pays) { double d = c.Pos.DistanceTo(here.AsBlockPos) * (1 + .02 * c.Seconds); if (d < cd) { cd = d; can = c; } }
+                // bring enough for a few pieces at once, but nobody carries a whole house
+                if (short_ < 5) { short_++; for (int k = 0; k < have.Length; k++) if (c.Bill[k] > 0 && have[k] < Math.Min(60, 5 * c.Bill[k])) want[k] = Math.Max(want[k], all / c.Bill.Sum * (pays ? .45f : .8f) / (1 + .12f * have[k] / c.Bill[k])); }
+            }
+            if (can == null) continue; if (w.Stand(can, here, Hopeless) is not { } stand) { hopeless[can.Pos] = world.ElapsedMilliseconds + 60000; continue; }
+            var at = stand.ToVec3d().Add(.5, 0, .5); Offer(ref best, new(can.Job switch { Job.Clear => w.Use == "pit" ? "digging the pit" : "clearing the ground", Job.Fill => "levelling the ground", Job.Lay => "laying stone", Job.Frame => "putting up a frame", Job.Put => "fitting out", _ => "building" }, all / (Walk(at) + can.Seconds + 2) * 6 * Sight(dark), at, 1.1f, can.Seconds, can.Job is Job.Clear or Job.Fill ? "gather" : "work", () => Labour(w, can), can.Pos));
+        }
+        if (want[Goods.Earth] > 0 && Bank(place, here) is { } dig) Offer(ref best, new("digging earth", want[Goods.Earth] / (Walk(dig.ToVec3d()) + 6) * 6 * Sight(dark), dig.ToVec3d().Add(.5, 1, .5), 2.2f, 5, "gather", () => { if (Soft(dig) && Spare(place, dig)) { world.BlockAccessor.BreakBlock(dig, null); Sweep(dig.ToVec3d().Add(.5, .5, .5)); } }, dig));
+        if (place.Pit is { } pit && want[Goods.Stone] > 0 && pit.Face.Where(f => Around.Free(f, entity.EntityId) && !Hopeless(f)).OrderBy(f => f.DistanceTo(here.AsBlockPos)).FirstOrDefault() is { } face)
+        {
+            float yield = 5 + 5 * (1 - (float)Math.Exp(-body.Practice("quarrying") / 30)); var at = face.ToVec3d().Add(.5, 0, .5);
+            Offer(ref best, new("quarrying", want[Goods.Stone] * yield / (Walk(at) * 1.6f + 18) * 6 * Sight(dark), at, .8f, 18, "work", () => { if (world.GetItem(new AssetLocation("game:stone-" + pit.Rock)) is { } s) { world.SpawnItemEntity(new ItemStack(s, (int)yield), entity.Pos.XYZ.Add(0, .3, 0)); body.Practise("quarrying"); world.PlaySoundAt(new AssetLocation("game:sounds/block/rock-break-pickaxe"), entity, null, true, 20); Sweep(entity.Pos.XYZ); } }, face) { Search = 9000 });
+        }
+    }
+    void Labour(Work w, Cell c)
+    {
+        if (!w.Do(c, entity)) { if (!c.Done) Give(); return; }
+        for (int k = 0; k < Goods.Kinds; k++) { int need = c.Bill[k]; foreach (var s in Pack.Where(s => Goods.Of(s.Itemstack.Collectible) == k).ToList()) { if (need <= 0) break; int n = Math.Min(need, s.StackSize); s.TakeOut(n); s.MarkDirty(); need -= n; } }
+        if (c.Job == Job.Clear) Sweep(c.Pos.ToVec3d().Add(.5, .5, .5)); body.Practise(c.Job switch { Job.Lay => "masonry", Job.Clear or Job.Fill => "digging", _ => "building" }); if (w.Finished) HearthfolkSystem.Of(world)!.Mod.Logger.Notification("{0} at {1} is finished", w.Name, w.At);
+    }
+    /// <summary>Earth for the walls comes from a ditch round the outside, where a hole does some good.</summary>
+    BlockPos? Bank(Place p, Vec3d here)
+    {
+        BlockPos? best = null; double bv = 1e9; double mine = Math.Atan2(here.Z - p.Centre.Z, here.X - p.Centre.X); for (int i = 0; i < 24; i++)
+        {
+            double a = mine + (world.Rand.NextDouble() - .5) * (1 + i * .25), r = (p.Wall?.Reach((float)a) ?? 21) + 2.5 + world.Rand.NextDouble() * 1.8 + i / 6; int x = p.Centre.X + (int)(Math.Cos(a) * r), z = p.Centre.Z + (int)(Math.Sin(a) * r); var q = new BlockPos(x, Places.Yard.Ground(x, z, p.Centre.dimension), z, p.Centre.dimension); if (!Soft(q) || !Spare(p, q) || !Around.Free(q, entity.EntityId) || Hopeless(q) || Hopeless(q.UpCopy())) continue;
+            double v = q.DistanceTo(here.AsBlockPos); if (v < bv) { bv = v; best = q; }
+        }
+        return best;
+    }
+    bool Spare(Place p, BlockPos q) { var ba = world.BlockAccessor; return ba.GetBlock(q).Code.Path.StartsWith("soil") && Footing.Stand(q.UpCopy()) && !Fields.Ours(q.UpCopy()) && !p.Works.Any(w => w.Over(q.X, q.Z, 1)) && BlockFacing.HORIZONTALS.All(f => ba.GetBlock(q.AddCopy(f)).SideSolid[BlockFacing.UP.Index] || ba.GetBlock(q.AddCopy(f).Down()).SideSolid[BlockFacing.UP.Index]); }
+
+    /// <summary>Putting food by, and going to it when there is nothing in hand.</summary>
+    void Store(ref Act? best, Place place, float full, float food, float raw)
+    {
+        float over = food + .8f * raw - 450 - 700 * Math.Max(0, .8f - full); if (over > 150) foreach (var h in place.Stores)
+        {
+            var goods = Pack.Where(s => FoodIn(s.Itemstack) + RawIn(s.Itemstack) > 0 && Places.Boxes(place).Any(b => Slot(b, s.Itemstack) != null)).ToList(); if (goods.Count == 0) break; if (Hopeless(h.Step)) continue; var at = h.Step.ToVec3d().Add(.5, 0, .5); float dry = Math.Max(.2f, 1 - place.Stock / Places.Wish(place));
+            Offer(ref best, new("putting food by", Math.Min(over, 2000) * .025f * dry / (Walk(at) + 3) * 6, at, 1.2f, 3, "work", () => PutBy(h, over))); break;
+        }
+        if (full < .7f && food < 200 && place.Stock > 100) foreach (var h in place.Stores.OrderBy(h => h.Step.DistanceTo(entity.Pos.AsBlockPos)))
+        {
+            if (Hopeless(h.Step) || !h.Boxes.Any(b => world.BlockAccessor.GetBlockEntity(b) is BlockEntityContainer c && c.Inventory.Any(Edible))) continue; var at = h.Step.ToVec3d().Add(.5, 0, .5);
+            Offer(ref best, new("fetching food from the store", (1 - full) * (1 - full) * 55 / (1 + Walk(at) / 20), at, 1.2f, 3, "gather", () => FetchFood(h))); break;
+        }
+    }
+    bool Edible(ItemSlot s) => !s.Empty && (FoodIn(s.Itemstack) > 0 && body.Knows(s.Itemstack.Collectible.Code.ToString()) >= 0 || RawIn(s.Itemstack) > 0);
+    static ItemSlot? Slot(BlockEntityContainer b, ItemStack s)
+    {
+        if (b is BlockEntityCrate && b.Inventory.FirstOrDefault(x => !x.Empty) is { } other && other.Itemstack.Collectible != s.Collectible) return null;
+        return b.Inventory.FirstOrDefault(x => !x.Empty && x.Itemstack.Collectible == s.Collectible && x.StackSize < s.Collectible.MaxStackSize) ?? b.Inventory.FirstOrDefault(x => x.Empty);
+    }
+    /// <summary>The door has to be open to reach in, and is shut again behind them. Left open, the food would keep no better than outside.</summary>
+    void OpenDoor(Building h)
+    {
+        if (world.BlockAccessor.GetBlockEntity(h.Door)?.GetBehavior<BEBehaviorDoor>() is not { } d) return; if (!d.Opened) d.ToggleDoorState(null, true);
+        world.Api.Event.RegisterCallback(_ => { if (world.BlockAccessor.GetBlockEntity(h.Door)?.GetBehavior<BEBehaviorDoor>() is { Opened: true } o) o.ToggleDoorState(null, false); }, 2500);
+    }
+    void PutBy(Building h, float over)
+    {
+        OpenDoor(h); foreach (var s in Pack.Where(s => FoodIn(s.Itemstack) + RawIn(s.Itemstack) > 0).OrderByDescending(s => RawIn(s.Itemstack)).ToList()) foreach (var b in h.Boxes.Select(b => world.BlockAccessor.GetBlockEntity(b)).OfType<BlockEntityContainer>())
+        {
+            if (s.Empty || over <= 0) break; if (Slot(b, s.Itemstack) is not { } to) continue; float each = Math.Max(1, (FoodIn(s.Itemstack) + RawIn(s.Itemstack)) / s.StackSize); int n = Math.Min(s.StackSize, (int)Math.Ceiling(over / each)); var op = new ItemStackMoveOperation(world, EnumMouseButton.Left, 0, EnumMergePriority.DirectMerge, n); n = s.TryPutInto(to, ref op); over -= n * each; s.MarkDirty(); to.MarkDirty(); b.MarkDirty(true);
+        }
+        if (Place is { } p) p.Counted = -99999999;
+    }
+    void FetchFood(Building h)
+    {
+        OpenDoor(h); float need = 1000; foreach (var b in h.Boxes.Select(b => world.BlockAccessor.GetBlockEntity(b)).OfType<BlockEntityContainer>()) foreach (var s in b.Inventory.Where(Edible).OrderByDescending(s => FoodIn(s.Itemstack)).ToList())
+        {
+            if (need <= 0) return; float each = Math.Max(1, (FoodIn(s.Itemstack) + RawIn(s.Itemstack)) / s.StackSize); var got = s.TakeOut(Math.Min(s.StackSize, (int)Math.Ceiling(need / each))); need -= got.StackSize * each; if (!entity.TryGiveItemStack(got) || got.StackSize > 0) { Slot(b, got)?.Itemstack?.SetFrom(got); if (got.StackSize > 0) world.SpawnItemEntity(got, entity.Pos.XYZ); need = 0; } s.MarkDirty(); b.MarkDirty(true);
+        }
+        if (Place is { } p) p.Counted = -99999999;
+    }
+
+    /// <summary>Everybody by the first fire of an evening now and then, to say what they have been short of.</summary>
+    void Talk(ref Act? best, Place place)
+    {
+        if (!Places.Meeting(place)) return; var c = place.Centre; for (int i = 0; i < 14; i++) { double a = world.Rand.NextDouble() * 6.283, r = 2.6 + world.Rand.NextDouble() * (1.5 + place.People.Count * .12); var p = c.AddCopy((int)Math.Round(Math.Cos(a) * r), 0, (int)Math.Round(Math.Sin(a) * r)); p.Y = Places.Yard.Ground(p.X, p.Z, p.dimension) + 1; if (!Footing.Stand(p) || world.GetEntitiesAround(p.ToVec3d().Add(.5, 0, .5), .8f, 1, e => e != entity && e is EntityAgent).Length > 0) continue; Offer(ref best, new("sitting down together", 15, p.ToVec3d().Add(.5, 0, .5), 1.2f, 20, "sit", null)); return; }
+    }
+
+    /// <summary>A seed from a felled tree goes back into the ground, clear of the houses and of other trees.</summary>
+    void Replant(ref Act? best, Place place)
+    {
+        if (Pack.FirstOrDefault(s => s.Itemstack.Collectible is ItemTreeSeed) is not { } seed || world.GetBlock(new AssetLocation("game:sapling-" + seed.Itemstack.Collectible.Variant["type"] + "-free")) is not { } young) return; var ba = world.BlockAccessor;
+        for (int i = 0; i < 8; i++)
+        {
+            double a = world.Rand.NextDouble() * 6.283, r = 6 + world.Rand.NextDouble() * 12; var p = entity.Pos.AsBlockPos.AddCopy((int)(Math.Cos(a) * r), 0, (int)(Math.Sin(a) * r)); p.Y = Places.Yard.Ground(p.X, p.Z, p.dimension); double off = p.DistanceTo(place.Centre); if (off < 26 || off > 60 || ba.GetBlock(p).BlockMaterial != EnumBlockMaterial.Soil || !Places.Yard.Clear(p.UpCopy()) || Fields.Ours(p.UpCopy()) || place.Works.Any(w => w.Over(p.X, p.Z, 5)) || ba.GetRainMapHeightAt(p) > p.Y + 1 || Hopeless(p.UpCopy())) continue;
+            bool room = true; for (int x = -3; x <= 3 && room; x++) for (int z = -3; z <= 3; z++) for (int y = 0; y <= 2; y++) if (ba.GetBlock(p.AddCopy(x, y, z)) is BlockLog or BlockSapling) { room = false; break; } if (!room) continue;
+            var at = p.UpCopy(); Offer(ref best, new("planting a tree", 5f / (Walk(at.ToVec3d()) + 3) * 6, at.ToVec3d().Add(.5, 0, .5), 2.2f, 3, "gather", () => { if (seed.Empty || !Places.Yard.Clear(at)) return; ba.SetBlock(young.Id, at); ba.MarkBlockModified(at); seed.TakeOut(1); seed.MarkDirty(); body.Practise("forestry"); }, at)); return;
+        }
+    }
+
+    // ---- danger
+    long judged; bool bold;
+    static float Fierce(Entity e) => (e.GetBehavior<EntityBehaviorHealth>()?.Health ?? 10) / 12f;
+    float Mettle => (entity.GetBehavior<EntityBehaviorHealth>()?.Health ?? 10) / 15f * (Spear != null ? 1.6f : .45f);
+    /// <summary>Whether they would stand and fight what is in sight: a matter of how many they are, how well armed and how near home, against how much of it there is.</summary>
+    public bool Bold()
+    {
+        long now = world.ElapsedMilliseconds; if (now - judged < 600) return bold; judged = now; var foes = world.GetEntitiesAround(entity.Pos.XYZ, 22, 10, Bites); if (foes.Length == 0) return bold = false; float us = Mettle; if (us < .3f) return bold = false;
+        foreach (var e in world.GetEntitiesAround(entity.Pos.XYZ, 14, 6, e => e != entity && e.Alive && e.HasBehavior<EntityBehaviorBody>())) us += (Live(e)?.Mettle ?? 0) * .8f; if (Place is { } p && p.Centre.DistanceTo(entity.Pos.AsBlockPos) < 40) us *= 1.35f; return bold = us > foes.Sum(Fierce) * 1.15f;
+    }
+    void Fight(ref Act? best, Vec3d here)
+    {
+        if (dangers.Length == 0 || !Bold()) return; var foe = dangers.MinBy(e => e.Pos.DistanceTo(here))!; float far = (float)foe.Pos.DistanceTo(here); bool spears = Pack.Where(s => s.Itemstack.Collectible is Item i && Game.Flies(i) != null).Sum(s => s.StackSize) > 1; if (far > 24 || foe.FeetInLiquid) return;
+        // a wild animal that is minding its own business is left to
+        if (far > 9 && !foe.Code.Path.StartsWith("drifter") && !Hunts(foe)) return; if (Place is { } p && p.Alarm < world.ElapsedMilliseconds - 5000) p.Alarm = world.ElapsedMilliseconds;
+        Offer(ref best, new("fighting", 60, foe.Pos.XYZ, spears && far > 5 ? 9 : 2.3f + foe.CollisionBox.XSize / 2, .7f, spears && far > 5 ? "throw" : "hit", () => { if (spears && foe.Pos.DistanceTo(entity.Pos.XYZ) > 4) Throw(foe); else Strike(foe); }) { Prey = foe });
+    }
+    static bool Hunts(Entity e) => e.GetBehavior<EntityBehaviorTaskAI>()?.TaskManager.ActiveTasksBySlot.Any(t => t is AiTaskSeekEntity or AiTaskMeleeAttack or AiTaskThrowAtEntity) == true;
+    void Strike(Entity foe)
+    {
+        if (!foe.Alive || foe.Pos.DistanceTo(entity.Pos.XYZ) > 3.4) return; var arm = Pack.Where(s => s.Itemstack.Collectible.Tool is EnumTool.Spear or EnumTool.Axe or EnumTool.Knife || s.Itemstack.Collectible is Item i && Game.Flies(i) != null).MaxBy(s => s.Itemstack.Collectible.GetAttackPower(s.Itemstack)); float hit = arm?.Itemstack.Collectible.GetAttackPower(arm.Itemstack) ?? .8f, hand = body.Practice("fighting"); body.Practise("fighting", .5f); world.PlaySoundAt(new AssetLocation("game:sounds/player/strike"), entity, null, true, 16); if (world.Rand.NextDouble() > 1 - .4 * Math.Exp(-hand / 12)) return;
+        arm?.Itemstack.Collectible.DamageItem(world, entity, arm); foe.ReceiveDamage(new DamageSource { Source = EnumDamageSource.Entity, SourceEntity = entity, CauseEntity = entity, Type = EnumDamageType.PiercingAttack, DamageTier = arm?.Itemstack.Collectible.ToolTier ?? 0, KnockbackStrength = .5f }, hit * (1 + .3f * (1 - (float)Math.Exp(-hand / 20))));
+        if (!foe.Alive) { body.Fear *= .6f; foreach (var e in world.GetEntitiesAround(entity.Pos.XYZ, 16, 6, e => e != entity)) if (e.GetBehavior<EntityBehaviorBody>() is { } saw) saw.Fear *= .9f; }
+    }
+    /// <summary>After dark somebody stays up where trouble came from last, the more so the more of it there has been. They take turns by getting tired.</summary>
+    void Watch(ref Act? best, Place place, float dark)
+    {
+        if (dark < .45f) return; double now = world.Calendar.TotalDays; float threat = place.Threat(now); if (threat < .2f) return; int on = place.People.Count(b => b != body && b.Doing == "standing-guard"), need = Math.Min(place.People.Count / 3, (int)Math.Ceiling(threat / 1.5f)); if (on >= need || body.Tired > .75f) return;
+        float from = place.Worst(now); BlockPos? post = null; if (place.Wall is { Ever: true } wall && wall.Gates.Count > 0) post = wall.Gates[on % wall.Gates.Count]; else { double r = (place.Wall?.Reach(from) ?? 14) - 2, a = from + (on % 3 - 1) * .5; post = place.Centre.AddCopy((int)(Math.Cos(a) * r), 0, (int)(Math.Sin(a) * r)); }
+        post = post.Copy(); post.Y = Places.Yard.Ground(post.X, post.Z, post.dimension) + 1; if (!Footing.Stand(post)) post = Footing.Beside(post, world.Rand) ?? post; Offer(ref best, new("standing guard", 14 * Math.Min(1.4f, Mettle) * Math.Min(1.5f, .5f + threat * .3f), post.ToVec3d().Add(.5, 0, .5), 1.5f, 22, "look", null));
+    }
+}

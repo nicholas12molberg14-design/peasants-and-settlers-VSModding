@@ -19,9 +19,15 @@ public class EntityBehaviorBody(Entity entity) : EntityBehavior(entity)
     public string Doing { get => T.GetString("doing", ""); set { if (value != Doing) { T.SetString("doing", value); entity.WatchedAttributes.MarkPathDirty(HearthfolkSystem.Id); } } }
     /// <summary>The fire this person last fed, lit or warmed at. It is where they drift back to, and so where a place begins.</summary>
     public BlockPos? Hearth { get => T.GetBlockPos("hearth"); set { if (value != null) T.SetBlockPos("hearth", value); } }
+    /// <summary>The first fire of the place they count as theirs.</summary>
+    public BlockPos? Home { get => T.GetBlockPos("home"); set { if (value != null) T.SetBlockPos("home", value); else { T.RemoveAttribute("homeX"); T.RemoveAttribute("homeY"); T.RemoveAttribute("homeZ"); T.RemoveAttribute("home"); } } }
     /// <summary>Where they last sat or lay by a fire, how it felt there, and the wind and wet of the last days. This is what they build from.</summary>
     public BlockPos? Bed { get => T.GetBlockPos("bed"); set { if (value != null) T.SetBlockPos("bed", value); } }
     public float Night { get => T.GetFloat("night", 12); set => T.SetFloat("night", value); }
+    /// <summary>What the last days have been like: how empty they went, and how badly they were frightened. Both fade.</summary>
+    public float Lean { get => T.GetFloat("lean", .4f); set => T.SetFloat("lean", GameMath.Clamp(value, 0, 1)); }
+    public float Fear { get => T.GetFloat("fear"); set => T.SetFloat("fear", GameMath.Clamp(value, 0, 2)); }
+    BlockPos? trod;
     public Weathered Lately => new(T.GetFloat("windx"), T.GetFloat("windz"), T.GetFloat("wet"));
     Weathered Now(Vec3d at) { var v = entity.World.BlockAccessor.GetWindSpeedAt(at); return new((float)v.X, (float)v.Z, (float)Math.Clamp(entity.World.Api.ModLoader.GetModSystem<WeatherSystemBase>()?.GetPrecipitation(at) ?? 0, 0, 1)); }
     public bool Asleep, Resting; public float Felt; public string LastHurt = "";
@@ -53,16 +59,18 @@ public class EntityBehaviorBody(Entity entity) : EntityBehavior(entity)
     {
         var w = entity.World; var ba = w.BlockAccessor; var p = at.AsBlockPos; var c = ba.GetClimateAt(p, EnumGetClimateMode.NowValues); float t = c.Temperature; int dim = entity.Pos.Dimension;
         var sys = HearthfolkSystem.Of(w); if (sys != null) t -= sys.Shelter.Loss(p, Now(at));
-        t += sys?.Around.Heat(at, dim) ?? 0;
+        float walls = sys?.Shelter.Enclosed(p) ?? 0; if (walls > 0 && t < 13) t += (13 - t) * .45f * walls; t += sys?.Around.Heat(at, dim) ?? 0; // thick walls give back by night what the day put in
         int close = w.GetEntitiesAround(at, 1.8f, 1.5f, e => e != entity && e.Alive && e is EntityAgent && e.Properties.Weight > 20).Length;
-        return t + Math.Min(6, close * 2f);
+        return t + Math.Min(6, close * 2f) * (1 + .7f * walls);
     }
 
     public override void OnGameTick(float dt)
     {
         if (entity.World.Side != EnumAppSide.Server || !entity.Alive || (acc += dt) < 1) return; acc = 0;
         double now = entity.World.Calendar.TotalHours; if (last < 0) last = now; float h = (float)Math.Min(2, now - last); last = now; if (h <= 0) return;
-        _ = Person; Slept(now); Felt = FeltAt(entity.Pos.XYZ); bool moving = (entity as EntityAgent)?.Controls.TriesToMove == true; float easy = 9 - (moving ? 5 : 0);
+        _ = Person; Slept(now); if (entity.GetBehavior<EntityBehaviorHunger>() is { } hunger) Lean += (1 - hunger.Saturation / hunger.MaxSaturation - Lean) * Math.Min(1, h / 36); if (Fear > 0) Fear *= (float)Math.Exp(-h / 130);
+        if (HearthfolkSystem.Of(entity.World)?.Paths is { } paths) { var under = entity.Pos.AsBlockPos.Down(); if (trod != null && !under.Equals(trod) && under.DistanceTo(trod) < 5) { paths.Step(under); if (under.DistanceTo(trod) > 1.8) paths.Step(new BlockPos((under.X + trod.X) / 2, (under.Y + trod.Y) / 2, (under.Z + trod.Z) / 2, under.dimension)); } trod = under; }
+        Felt = FeltAt(entity.Pos.XYZ); bool moving = (entity as EntityAgent)?.Controls.TriesToMove == true; float easy = 9 - (moving ? 5 : 0);
         Warmth += h * GameMath.Clamp((Felt - easy) / 55, -.5f, .45f);
         var n = Now(entity.Pos.XYZ); var l = Lately; float a = Math.Min(1, h / 18); if (!T.HasAttribute("wet")) a = 1; T.SetFloat("windx", l.WindX + (n.WindX - l.WindX) * a); T.SetFloat("windz", l.WindZ + (n.WindZ - l.WindZ) * a); T.SetFloat("wet", l.Wet + (n.Wet - l.Wet) * a);
         if (Resting) foreach (var e in entity.World.GetEntitiesAround(entity.Pos.XYZ, 6, 3, e => e != entity && e.Alive)) if (e.GetBehavior<EntityBehaviorBody>() is { } other) Tell(other);
@@ -73,7 +81,7 @@ public class EntityBehaviorBody(Entity entity) : EntityBehavior(entity)
             LastHurt = "cold"; entity.ReceiveDamage(new DamageSource { Source = EnumDamageSource.Weather, Type = EnumDamageType.Frost }, h * (.5f + .12f * Math.Max(0, easy - Felt)));
         }
     }
-    public override void OnEntityReceiveDamage(DamageSource s, ref float damage) { if (damage > 0 && s.Type != EnumDamageType.Heal) { LastHurt = s.Type.ToString().ToLowerInvariant() + (s.GetCauseEntity() is { } c ? " by " + c.Code.Path : ""); Asleep = false; } }
+    public override void OnEntityReceiveDamage(DamageSource s, ref float damage) { if (damage > 0 && s.Type != EnumDamageType.Heal) { LastHurt = s.Type.ToString().ToLowerInvariant() + (s.GetCauseEntity() is { } c ? " by " + c.Code.Path : ""); Asleep = false; if (s.GetCauseEntity() is EntityAgent by && by != entity && !by.HasBehavior<EntityBehaviorBody>()) HearthfolkSystem.Of(entity.World)?.Places.Hurt(this, by, Math.Min(1, damage / 10)); } }
 
     /// <summary>Eats one of the stack, or only tastes it if they have never had it. If it does harm, everyone who can see it happen remembers.</summary>
     public bool Eat(ItemSlot slot)

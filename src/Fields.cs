@@ -98,12 +98,15 @@ public class Fields(ICoreServerAPI api)
     bool Fit(BlockPos soil, out bool tilled, out float[] left)
     {
         var b = Ba.GetBlock(soil); tilled = b is BlockFarmland; left = []; var up = soil.UpCopy(); var over = Ba.GetBlock(up);
-        if (Ba.GetRainMapHeightAt(soil) > up.Y || Ba.GetBlock(up, BlockLayersAccess.Fluid).Id != 0 || api.World.Claims.Get(soil)?.Length > 0) return false;
+        if (Ba.GetRainMapHeightAt(soil) > up.Y || Ba.GetBlock(up, BlockLayersAccess.Fluid).Id != 0 || api.World.Claims.Get(soil)?.Length > 0 || !ours.Contains(up) && HearthfolkSystem.Of(api.World)?.Places.Taken(soil) == true) return false;
         // weeds and dead crops can be cleared
         bool clear = over.Id == 0 || over.BlockMaterial is EnumBlockMaterial.Plant or EnumBlockMaterial.Snow && over.Replaceable >= 5500 && over.EntityClass == null || tilled && Ba.GetBlockEntity(up) is BlockEntityDeadCrop; if (!clear) return false;
         if (tilled) { if (!ours.Contains(up) || Ba.GetBlockEntity(soil) is not BlockEntityFarmland f) return false; left = [.. f.Nutrients]; return true; }
         if (!b.Code.PathStartsWith("soil") || b.Variant["fertility"] is not { } kind || !BlockEntitySoilNutrition.Fertilities.TryGetValue(kind, out float rich)) return false; left = [rich, rich, rich]; return true;
     }
+    /// <summary>What is still to come of something in the ground, and whether that is grain.</summary>
+    public float Feeds(Block b) => b is BlockCrop c ? (all ??= Find()).Values.FirstOrDefault(p => p.Sets is BlockCrop k && k.Variant["type"] == c.Variant["type"])?.Food ?? 0 : b.HasBehavior<BlockBehaviorFruitingBush>() ? 200 : 0;
+    public bool Grain(Block b) => (all ??= Find()).Any(p => p.Value.Sets is BlockCrop k && k.Variant["type"] == b.Variant["type"] && p.Key.NutritionProps?.FoodCategory == EnumFoodCategory.Grain);
     public bool Still(Plot p) => Fit(p.Pos.DownCopy(), out _, out _);
 
     // ---- working it

@@ -20,7 +20,7 @@ public class Watch : ModSystem
         api = a; api.Event.ServerRunPhase(EnumServerRunPhase.RunGame, () =>
         {
             var sp = api.World.DefaultSpawnPosition.AsBlockPos; int cx = sp.X / 32, cz = sp.Z / 32;
-            api.WorldManager.LoadChunkColumnPriority(cx - 3, cz - 3, cx + 3, cz + 3, new ChunkLoadOptions { KeepLoaded = true, OnLoaded = () => api.Event.RegisterCallback(_ => Begin(sp), 3000) });
+            api.WorldManager.LoadChunkColumnPriority(cx - 5, cz - 5, cx + 5, cz + 5, new ChunkLoadOptions { KeepLoaded = true, OnLoaded = () => api.Event.RegisterCallback(_ => Begin(sp), 3000) });
         });
     }
     /// <summary>FOLK_PUT=x,y,z sets them down there instead, such as in a hole. FOLK_SLICE=x,y,z looks into a kept world at that place and writes down what the ground is made of, one level at a time.</summary>
@@ -47,12 +47,52 @@ public class Watch : ModSystem
             string S(BlockPos? p) => p == null ? "" : $"{p.X - at.X:0},{p.Y - at.Y:0},{p.Z - at.Z:0}"; Say($"{i}: {cells.Count} spots, {cells.Min(c => c.Y) - at.Y:0} to {cells.Max(c => c.Y) - at.Y:0}, {(w.Jump != null ? "jump" : w.Cut ? "cut" : "pile")} {S(w.At)} from {S(earth)}"); if (w.Jump != null) me = w.At; else f.Do(w, earth);
         }
     }
+    /// <summary>Everything that should still be so after a save and a reload. FOLK_RESUME carries on with the people who are in a kept world.</summary>
+    void Snap()
+    {
+        var sys = api.ModLoader.GetModSystem<HearthfolkSystem>(); var w = api.World;
+        foreach (var e in all.OrderBy(e => e.GetBehavior<EntityBehaviorBody>().Person))
+        {
+            var b = e.GetBehavior<EntityBehaviorBody>(); var t = e.WatchedAttributes.GetTreeAttribute(HearthfolkSystem.Id); string N(string k) => string.Join(",", (t.GetTreeAttribute(k) ?? new Vintagestory.API.Datastructures.TreeAttribute()).OrderBy(x => x.Key).Select(x => x.Key + "=" + x.Value));
+            Say($"snap {b.Person[..6]} {e.GetName()} {(e.Alive ? "alive" : "dead")} at {e.Pos.X - at.X:0},{e.Pos.Y - at.Y:0},{e.Pos.Z - at.Z:0} fed {e.GetBehavior<EntityBehaviorHunger>()?.Saturation:0} warmth {b.Warmth:0.0} tired {b.Tired:0.0} fire {b.Hearth} bed {b.Bed} has [{string.Join(" ", e.GetBehavior<EntityBehaviorVillagerInv>().Inventory.Where(s => !s.Empty).Select(s => s.StackSize + "x" + s.Itemstack.Collectible.Code.Path))}] knows {N("food")} hands {N("practice")}");
+        }
+        foreach (var f in sys.Around.Fires(at, 150, 0).OrderBy(f => f.Pos.X)) Say($"snap fire {f.Pos} lit {f.IsBurning} {f.fuelBurnTime:0} {f.fuelStack?.StackSize} {f.inputStack?.StackSize} {f.outputStack?.StackSize} shelter {sys.Shelter.Progress(f.Pos)}");
+        Say("snap growing " + string.Join(" ", sys.Fields.Growing.OrderBy(g => g.pos.X * 1000 + g.pos.Z).Select(g => $"{g.pos.X - at.X:0},{g.pos.Z - at.Z:0}:{g.block.Code.Path}")));
+    }
+    Places P => api.ModLoader.GetModSystem<HearthfolkSystem>().Places;
+    /// <summary>FOLK_RAID=n sends n drifters at them every night, from 20 blocks off to the north-east, since the game puts none about where there is no player.</summary>
+    void Raids()
+    {
+        if (Env("FOLK_RAID", 0) is not (> 0 and var n)) return; double next = -1; var c = api.World.Calendar; api.Event.RegisterGameTickListener(_ =>
+        {
+            if (next < 0) next = Math.Floor(c.TotalDays) + 22.5 / 24; if (c.TotalDays < next) return; next += 1; var o = P.All.OrderByDescending(p => p.People.Count).FirstOrDefault()?.Centre ?? at.AsBlockPos; var t = api.World.GetEntityType(new AssetLocation("game:drifter-normal"));
+            for (int i = 0; i < n; i++) { int x = o.X + 15 + i % 3 * 2, z = o.Z - 13 - i / 3 * 2; var e = api.World.ClassRegistry.CreateEntity(t); e.Pos.SetPos(x + .5, P.Yard.Ground(x, z, 0) + 1.1, z + .5); api.World.SpawnEntity(e); foreach (var gone in e.SidedProperties.Behaviors.OfType<EntityBehaviorDespawn>().ToList()) e.RemoveBehavior(gone); } Say($"raid: {n} drifters at 15,-13 from the fire");
+        }, 3000);
+    }
+    /// <summary>FOLK_SHOW=file puts up one of everything at once, with nobody there, to look at and to see whether the game takes a granary for a closed room.</summary>
+    void Show(BlockPos sp, string file)
+    {
+        var c = sp.Copy(); (int s, BlockPos p) flat = (999, c); for (int x = -40; x <= 40; x += 4) for (int z = -40; z <= 40; z += 4) { int y = P.Yard.Ground(sp.X + x, sp.Z + z, 0), s = 0; for (int i = -12; i <= 12; i += 3) for (int k = -12; k <= 12; k += 3) { s += Math.Abs(P.Yard.Ground(sp.X + x + i, sp.Z + z + k, 0) - y); if (P.Yard.Wet(sp.X + x + i, sp.Z + z + k, 0)) s += 9; } if (s < flat.s) flat = (s, new BlockPos(sp.X + x, y + 1, sp.Z + z, 0)); }
+        c = flat.p; api.World.BlockAccessor.SetBlock(api.World.GetBlock(new AssetLocation("game:firepit-cold")).Id, c); var p = new Place(c); P.All.Add(p); Say($"ground {flat.s} at {c}"); var clock = System.Diagnostics.Stopwatch.StartNew();
+        foreach (var kind in new[] { "hut", "granary", "pit", "silo", "hut", "hall", "hut", "wall" })
+        {
+            long t0 = clock.ElapsedMilliseconds; var spec = kind switch { "hut" => P.House(p, "hut", 5, 5, 2, 0), "granary" => P.House(p, kind, 5, 4, 2, 6), "silo" => P.House(p, kind, 3, 3, 3, 3), "hall" => P.House(p, kind, 7, 11, 3, 0), "pit" => P.Dig(p), _ => p.Pit == null && !p.Works.Any(w => w is Pit) ? null : P.Round(p) }; if (spec == null) { Say("nowhere for " + kind); continue; }
+            long t1 = clock.ElapsedMilliseconds; var w = P.Make(spec); long t2 = clock.ElapsedMilliseconds; p.Works.Add(w); int n = 0, no = 0; for (int i = 0; i < 4000 && !w.Finished; i++) { var ready = w.Ready(30).ToList(); if (ready.Count == 0) break; foreach (var k in ready) if (w.Do(k, null!)) n++; else no++; w.Again(); } long t3 = clock.ElapsedMilliseconds;
+            Say($"{kind}: {spec} | {w.Cells.Count} pieces, {n} done, {no} not, {w.Left} left, {string.Join(" ", Enumerable.Range(0, 5).Select(g => w.Cells.Sum(q => q.Bill[g]) + " " + Goods.Names[g]))}, looking {t1 - t0} ms, laying out {t2 - t1} ms, putting up {t3 - t2} ms"); foreach (var q in w.Cells.Where(q => !q.Done).Take(5)) Say($"  left {q.Job} {q.Pos} {api.World.BlockAccessor.GetBlock(q.Pos).Code}");
+        }
+        api.Event.RegisterCallback(_ =>
+        {
+            var rooms = api.ModLoader.GetModSystem<RoomRegistry>(); foreach (var h in p.Houses) { var q = h.Boxes.Count > 0 ? h.Boxes[0] : h.Beds.Count > 0 ? h.Beds[0] : h.Fire!; var r = rooms.GetRoomForPosition(q); var bx = api.World.BlockAccessor.GetBlockEntity(q) as BlockEntityContainer; Say($"{h.Use} at {h.At} door {h.Door}: exits {r.ExitCount}, cooling walls {r.CoolingWallCount}, others {r.NonCoolingWallCount}, sky {r.SkylightCount}, small {r.IsSmallRoom}, food keeps {(bx == null ? 0 : 1 / Math.Max(.01, bx.Inventory.GetTransitionSpeedMul(EnumTransitionType.Perish, new ItemStack(api.World.GetItem(new AssetLocation("game:fruit-blueberry")))))):0.0} times as long, closed in {api.ModLoader.GetModSystem<HearthfolkSystem>().Shelter.Enclosed(q):0.0}, door block {api.World.BlockAccessor.GetBlock(h.Door).Code}"); }
+            Draw(file, c, (int)Env("FOLK_FAR", 24)); api.Server.ShutDown();
+        }, 4000);
+    }
     void Begin(BlockPos sp)
     {
         if (Environment.GetEnvironmentVariable("FOLK_CLIMB") is { } hole) { at = sp.ToVec3d(); var o = hole.Split(',').Select(int.Parse).ToArray(); Climb(sp.AddCopy(o[0], o[1], o[2])); api.Server.ShutDown(); return; }
+        if (Environment.GetEnvironmentVariable("FOLK_SHOW") is { } show) { at = sp.ToVec3d(); Show(sp, show); return; }
         if (Environment.GetEnvironmentVariable("FOLK_SLICE") is { } cut) { Slice(sp, cut.Split(',').Select(int.Parse).ToArray()); api.Server.ShutDown(); return; }
-        var c = api.World.Calendar; float day = Env("FOLK_DAY", -1); if (day >= 0) c.Add((float)((day - c.DayOfYear + c.DaysPerYear) % c.DaysPerYear) * c.HoursPerDay); c.Add((float)((Env("FOLK_HOUR", 14) - c.HourOfDay + 24) % 24));
-        at = sp.ToVec3d(); all = api.ModLoader.GetModSystem<HearthfolkSystem>().Arrive(at, 7, 0); if (Environment.GetEnvironmentVariable("FOLK_PUT") is { } put) { var o = put.Split(',').Select(double.Parse).ToArray(); foreach (var e in all) e.TeleportToDouble(at.X + o[0], at.Y + o[1], at.Z + o[2]); } foreach (var e in all) e.AlwaysActive = true; start = api.World.ElapsedMilliseconds;
+        var c = api.World.Calendar; float day = Env("FOLK_DAY", -1); if (day >= 0) c.Add((float)((day - c.DayOfYear + c.DaysPerYear) % c.DaysPerYear) * c.HoursPerDay); bool back = Environment.GetEnvironmentVariable("FOLK_RESUME") != null; if (!back) c.Add((float)((Env("FOLK_HOUR", 14) - c.HourOfDay + 24) % 24));
+        at = sp.ToVec3d(); all = back ? api.World.LoadedEntities.Values.Where(e => e.HasBehavior<EntityBehaviorBody>()).ToList() : api.ModLoader.GetModSystem<HearthfolkSystem>().Arrive(at, (int)Env("FOLK_PEOPLE", 7), 0); if (!back && Env("FOLK_STOCK", 0) > 0) foreach (var e in all) foreach (var (i, n) in new[] { ("stick", 60), ("drygrass", 60), ("knife-generic-flint", 1), ("axe-flint", 1), ("spear-generic-flint", 1), ("grain-spelt", 40), ("stone-granite", 40) }) if (api.World.GetItem(new AssetLocation("game:" + i)) is { } it) ((EntityAgent)e).TryGiveItemStack(new ItemStack(it, n)); P.Arrived = more => { foreach (var e in more) { e.AlwaysActive = true; all.Add(e); } }; Raids(); if (Environment.GetEnvironmentVariable("FOLK_PUT") is { } put) { var o = put.Split(',').Select(double.Parse).ToArray(); foreach (var e in all) e.TeleportToDouble(at.X + o[0], at.Y + o[1], at.Z + o[2]); } foreach (var e in all) e.AlwaysActive = true; start = api.World.ElapsedMilliseconds; Snap();
         var clim = api.World.BlockAccessor.GetClimateAt(sp, EnumGetClimateMode.NowValues); Say($"{all.Count} people, {c.PrettyDate()}, {clim.Temperature:0.0} degrees, day of year {c.DayOfYear} of {c.DaysPerYear}");
         var S = api.ModLoader.GetModSystem<HearthfolkSystem>().Around; var g = S.Things(at, 40, 0).Select(p => (api.World.BlockAccessor.GetBlock(p).Code.Path, S.Now(p, [], out _))).GroupBy(x => x.Path).OrderByDescending(x => x.Count()).Take(14); Say("in reach: " + string.Join(", ", g.Select(x => $"{x.Count()} {x.Key} ({x.Max(y => y.Item2.Satiety):0} food, {x.Max(y => y.Item2.BurnSeconds):0}s)")));
         api.Event.RegisterGameTickListener(dt => { foreach (var e in all) if (e.Alive) { if (e.State != EnumEntityState.Active) e.State = EnumEntityState.Active; var k = e.GetBehavior<EntityBehaviorBody>().Doing; spent[k] = spent.GetValueOrDefault(k) + dt; } }, 500);
@@ -77,12 +117,16 @@ public class Watch : ModSystem
     /// <summary>Writes down everything standing around the busiest fire, so a picture can be made of what they really built.</summary>
     void Draw(string file)
     {
-        var h = all.Select(e => e.GetBehavior<EntityBehaviorBody>()?.Hearth).Where(b => b != null).GroupBy(b => b!.ToString()).OrderByDescending(g => g.Count()).FirstOrDefault()?.First(); if (h == null) return; var ba = api.World.BlockAccessor; var o = new List<string>();
-        ba.WalkBlocks(h.AddCopy(-14, -6, -14), h.AddCopy(14, 12, 14), (b, x, y, z) =>
+        var h = P.All.OrderByDescending(p => p.People.Count).FirstOrDefault()?.Centre ?? all.Select(e => e.GetBehavior<EntityBehaviorBody>()?.Hearth).Where(b => b != null).GroupBy(b => b!.ToString()).OrderByDescending(g => g.Count()).FirstOrDefault()?.First(); if (h != null) Draw(file, h, (int)Env("FOLK_FAR", 14));
+    }
+    void Draw(string file, BlockPos h, int far)
+    {
+        var ba = api.World.BlockAccessor; var o = new List<string>();
+        ba.WalkBlocks(h.AddCopy(-far, -6, -far), h.AddCopy(far, 12, far), (b, x, y, z) =>
         {
             if (b.Id == 0) return; string at = $"{x - h.X} {y - h.Y} {z - h.Z}"; if (ba.GetBlockEntity(new BlockPos(x, y, z)) is BlockEntityMicroBlock m) o.Add($"carved {at} {string.Join(",", m.BlockIds.Select(i => api.World.GetBlock(i).Code.Path))} {string.Join(",", m.VoxelCuboids)}"); else o.Add($"block {at} {b.Code.Path}");
         });
-        foreach (var e in all) if (e.Alive && e.Pos.DistanceTo(h.ToVec3d()) < 16) o.Add($"person {e.Pos.X - h.X:0.00} {e.Pos.Y - h.Y:0.00} {e.Pos.Z - h.Z:0.00} {e.Pos.Yaw:0.00} {e.Code.Path} {e.GetBehavior<EntityBehaviorBody>().Doing}");
+        foreach (var e in all) if (e.Alive && e.Pos.DistanceTo(h.ToVec3d()) < far) o.Add($"person {e.Pos.X - h.X:0.00} {e.Pos.Y - h.Y:0.00} {e.Pos.Z - h.Z:0.00} {e.Pos.Yaw:0.00} {e.Code.Path} {e.GetBehavior<EntityBehaviorBody>().Doing}");
         System.IO.File.WriteAllLines(file, o);
     }
     /// <summary>The lie of the land from above: ~ water, # wood, a-z height, digits where people stand.</summary>
@@ -105,13 +149,14 @@ public class Watch : ModSystem
             var hp = h.First().Hearth!; var built = new List<string>(); w.BlockAccessor.WalkBlocks(hp.AddCopy(-9, -3, -9), hp.AddCopy(9, 5, 9), (b, x, y, z) => { if (b.Code.Path.StartsWith("chiseled")) built.Add($"{x - hp.X},{y - hp.Y},{z - hp.Z}"); });
             Say($"  hearth ({hp.X - (int)at.X},{hp.Z - (int)at.Z}): {h.Count()} people, nights felt {string.Join("/", h.Select(b => $"{b.Night:0}"))}, losing {string.Join("/", h.Where(b => b.Bed != null).Select(b => $"{S_(b):0.0}"))}, wind {h.First().Lately.WindX:0.0},{h.First().Lately.WindZ:0.0} wet {h.First().Lately.Wet:0.0}, built {built.Count}, shelter {api.ModLoader.GetModSystem<HearthfolkSystem>().Shelter.Progress(hp)}");
         }
+        foreach (var p in P.All) Say($"  place ({p.Centre.X - (int)at.X},{p.Centre.Z - (int)at.Z}): {p.People.Count} people, {p.Own.Count} with a bed of their own, stored {p.Stock:0} of {p.Holds:0}, lean {p.People.Select(b => b.Lean).DefaultIfEmpty().Average():0.00}, fear {p.People.Select(b => b.Fear).DefaultIfEmpty().Average():0.00}, threat {p.Threat(c.TotalDays):0.0}, bare paths {api.ModLoader.GetModSystem<HearthfolkSystem>().Paths.Bare}, " + string.Join(", ", p.Works.Select(k => $"{k.Name} ({k.At.X - (int)at.X},{k.At.Z - (int)at.Z}) {k.Progress.done}/{k.Progress.all}")));
         if (Environment.GetEnvironmentVariable("FOLK_SCENE") is { } file) Draw(file);
         if ((int)Math.Round(min) % 5 == 0) Map();
         foreach (var e in all.Where(e => e.Alive && e.GetBehavior<EntityBehaviorTaskAI>()?.TaskManager.ActiveTasksBySlot.Any(t => t is AiTaskFleeEntity) == true)) Say("  fleeing: " + string.Join(" ", w.GetEntitiesAround(e.Pos.XYZ, 16, 8, x => x.Code.Path.StartsWith("drifter") || x.Code.Path.StartsWith("wolf") || x.Code.Path.StartsWith("bear") || x.Code.Path.StartsWith("hyena") || x.Code.Path.StartsWith("shiver") || x.Code.Path.StartsWith("bowtorn")).Select(x => x.Code.Path)));
         var F = api.ModLoader.GetModSystem<HearthfolkSystem>().Fields; Say("  growing: " + string.Join(", ", F.Growing.GroupBy(x => x.block.Code.Path + (x.block.GetBEBehavior<BEBehaviorFruitingBush>(x.pos) is { } g ? " " + g.BState.Growthstate : "")).Select(g => $"{g.Count()} {g.Key}")));
         // FOLK_SKIP=<days> lets the seasons run on without them, once, half way
         if (Env("FOLK_SKIP", 0) is > 0 and var days && !skipped && min > Env("FOLK_MINUTES", 5) / 2) { skipped = true; Say($"skipping {days} days"); c.Add(days * c.HoursPerDay); }
-        Say("  way out: " + api.ModLoader.GetModSystem<HearthfolkSystem>().Footing.Tell(at)); Say("  ends: " + string.Join(", ", AiTaskLive.Ends.OrderByDescending(x => x.Value).Select(x => $"{x.Key} {x.Value}")));
-        if (!stopping && (min >= Env("FOLK_MINUTES", 5) || all.All(e => !e.Alive))) { stopping = true; float sum = spent.Values.Sum(); Say("time spent: " + string.Join(", ", spent.OrderByDescending(s => s.Value).Select(s => $"{s.Key} {100 * s.Value / sum:0}%"))); api.Server.ShutDown(); }
+        foreach (var e in w.LoadedEntities.Values.Where(e => e.Alive && e.Code.Path.StartsWith("drifter") && e.Pos.DistanceTo(at) < 120)) Say($"  drifter at ({e.Pos.X - at.X:0},{e.Pos.Z - at.Z:0}) health {e.GetBehavior<EntityBehaviorHealth>()?.Health:0} doing {string.Join(" ", e.GetBehavior<EntityBehaviorTaskAI>()?.TaskManager.ActiveTasksBySlot.Where(t => t != null).Select(t => t.GetType().Name) ?? [])}"); Say($"  thinking: {AiTaskLive.Thoughts} times, {AiTaskLive.Took / Math.Max(1, AiTaskLive.Thoughts):0.00} ms each, {AiTaskLive.Took / Math.Max(1, w.ElapsedMilliseconds - start) * 100:0.0}% of a core"); Say("  way out: " + api.ModLoader.GetModSystem<HearthfolkSystem>().Footing.Tell(at)); Say("  ends: " + string.Join(", ", AiTaskLive.Ends.OrderByDescending(x => x.Value).Select(x => $"{x.Key} {x.Value}")));
+        if (!stopping && (min >= Env("FOLK_MINUTES", 5) || all.All(e => !e.Alive))) { stopping = true; float sum = spent.Values.Sum(); Snap(); Say("time spent: " + string.Join(", ", spent.OrderByDescending(s => s.Value).Select(s => $"{s.Key} {100 * s.Value / sum:0}%"))); api.Server.ShutDown(); }
     }
 }

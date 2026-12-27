@@ -27,6 +27,8 @@ public class Game(ICoreServerAPI api)
         foreach (var t in api.World.EntityTypes) foreach (var b in t.Server?.BehaviorsAsJsonObj ?? [])
         {
             if (b["code"].AsString() != "taskai" || b["aitasks"].Token is not JArray tasks) continue;
+            // and whatever goes for a player goes for them
+            foreach (var task in tasks.OfType<JObject>()) if (((string?)task["code"])?.ToLowerInvariant() is "seekentity" or "meleeattack" or "throwatentity" or "shootatentity" && task["entityCodes"] is JArray prey && prey.Any(x => (string?)x == "player")) prey.Add(people);
             foreach (var task in tasks.OfType<JObject>().Where(k => (string?)k["code"] == "fleeentity" && k["entityCodes"] is JArray c && c.Any(x => (string?)x == "player")).ToList())
             {
                 var own = (JObject)task.DeepClone(); own["entityCodes"] = new JArray(people); own["seekingRange"] = ((float?)task["seekingRange"] ?? 25) * Tiptoe; own["fleeingDistance"] = (float?)task["fleeingDistance"] ?? ((float?)task["seekingRange"] ?? 25) + 15; tasks.Add(own);
