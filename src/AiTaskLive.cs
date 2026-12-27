@@ -142,7 +142,7 @@ public partial class AiTaskLive : AiTaskBase
 
         if (place != null)
         {
-            Forge(ref best, place, here, dark, GameMath.Clamp(.1f + full * 2.2f, .1f, 1)); Toil(ref best, place, here, dark); stickWorth = Math.Max(stickWorth, want[Goods.Stick]); strawWorth = Math.Max(strawWorth, want[Goods.Straw]); want[Goods.Stick] = stickWorth; want[Goods.Straw] = strawWorth; Store(ref best, place, full, food, raw); Talk(ref best, place); Watch(ref best, place, dark); Replant(ref best, place);
+            Forge(ref best, place, here, dark, GameMath.Clamp(.1f + full * 2.2f, .1f, 1)); Toil(ref best, place, here, dark); Afar(ref best, place, here, dark); stickWorth = Math.Max(stickWorth, want[Goods.Stick]); strawWorth = Math.Max(strawWorth, want[Goods.Straw]); want[Goods.Stick] = stickWorth; want[Goods.Straw] = strawWorth; Store(ref best, place, full, food, raw); Talk(ref best, place); Watch(ref best, place, dark); Replant(ref best, place);
             // a dry bed with a roof over it, if it is warmer there than by the fire
             if (body.Tired > .3f && Places.Bed(place, body) is { } mine && !Hopeless(mine)) { var spot = mine.ToVec3d().Add(.5, 0, .5); Offer(ref best, new("sleeping", Sleepy(dark) * (body.FeltAt(spot) > 5 ? 1.45f : .7f), spot, .8f, 600, "sleep", null) { Until = Woken }); }
         }
@@ -365,7 +365,7 @@ public partial class AiTaskLive : AiTaskBase
     void MakePit(BlockPos p)
     {
         float rain = Rain(entity.Pos.XYZ); if (Around.Fires(entity.Pos.XYZ, 24, entity.Pos.Dimension).Any(f => Lasts(f.Pos, rain) > .3f)) return;
-        var ba = world.BlockAccessor; var b = world.GetBlock(new AssetLocation("game:firepit-cold")); if (b == null || !Standable(ba, p)) return; ba.SetBlock(b.Id, p); Around.NewFire(p); if (ba.GetBlockEntity(p) is BlockEntityFirepit f) Feed(f);
+        var ba = world.BlockAccessor; var b = world.GetBlock(new AssetLocation("game:firepit-cold")); if (b == null || !Standable(ba, p) || world.GetEntitiesAround(p.ToVec3d().Add(.5, 0, .5), 1.1f, 1, e => e is EntityAgent && e.Alive).Length > 0) return; ba.SetBlock(b.Id, p); Around.NewFire(p); if (ba.GetBlockEntity(p) is BlockEntityFirepit f) Feed(f);
     }
     void Share(AiTaskLive hungry)
     {
@@ -408,7 +408,7 @@ public partial class AiTaskLive : AiTaskBase
         double half = entity.CollisionBox.XSize / 2 + .03; var ba = world.BlockAccessor; var o = entity.Pos.AsBlockPos; for (int i = 0; i < 9; i++)
         {
             var p = o.AddCopy(i % 3 - 1, 0, i / 3 - 1); double x = entity.Pos.X - p.X - .5, z = entity.Pos.Z - p.Z - .5; if (Math.Abs(x) > .5 + half || Math.Abs(z) > .5 + half || ba.GetBlock(p) is not BlockFirepit || ba.GetBlockEntity(p) is not BlockEntityFirepit { IsBurning: true }) continue;
-            var way = BlockFacing.HORIZONTALS.Where(f => Standable(ba, p.AddCopy(f))).OrderByDescending(f => f.Normalf.X * x + f.Normalf.Z * z).FirstOrDefault(); if (way != null) entity.Pos.Motion.Add(way.Normalf.X * .05, 0, way.Normalf.Z * .05);
+            var way = BlockFacing.HORIZONTALS.Where(f => Standable(ba, p.AddCopy(f))).OrderByDescending(f => f.Normalf.X * x + f.Normalf.Z * z).FirstOrDefault(); if (way != null) { double push = Math.Abs(x) < .5 && Math.Abs(z) < .5 ? .11 : .05; entity.Pos.Motion.Add(way.Normalf.X * push, 0, way.Normalf.Z * push); }
         }
     }
     public override bool ContinueExecute(float dt)

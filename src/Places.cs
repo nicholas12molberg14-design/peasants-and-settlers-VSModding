@@ -20,7 +20,7 @@ public class Place(BlockPos centre)
     public float Stock, Holds; public long Counted = -99999999; public HashSet<BlockPos>? Walks; public double Walked = -99;
     /// <summary>What they have found out about the country: where clay and ore show, which gravel is worth washing, and where any of them has looked.</summary>
     public readonly Dictionary<BlockPos, int> Lodes = []; public readonly HashSet<BlockPos> Grit = []; public readonly HashSet<(int, int)> Been = [];
-    public void See(Surroundings around, Vec3d at, int dim) { Been.Add(((int)at.X >> 5, (int)at.Z >> 5)); var (lodes, grit) = around.Ground(at, 34, dim); foreach (var (p, g) in lodes) if (Lodes.Count < 600) Lodes.TryAdd(p, g); foreach (var p in grit) if (Grit.Count < 400) Grit.Add(p); }
+    public void See(Surroundings around, Vec3d at, int dim) { Been.Add(((int)at.X >> 5, (int)at.Z >> 5)); var (lodes, grit) = around.Ground(at, 34, dim); foreach (var (p, g) in lodes) if (Lodes.Count < 900) Lodes.TryAdd(p, g); foreach (var p in grit) if (Grit.Count < 400) Grit.Add(p); }
     long rocky = -99999999; public void Rock() => rocky = Environment.TickCount64; /// <summary>Whether anybody has lately come up against rock without the means to break it.</summary>
     public bool Rocky => Environment.TickCount64 - rocky < 120000;
     static bool Pick(ItemStack s) => s.Collectible.Tool == EnumTool.Pickaxe;
@@ -83,7 +83,7 @@ public class Places(ICoreServerAPI api, HearthfolkSystem sys)
         float carried = p.People.Sum(b => b.entity.GetBehavior<EntityBehaviorVillagerInv>()?.Inventory.Where(s => !s.Empty).Sum(s => Surroundings.Eaten(s.Itemstack.Collectible) * s.StackSize) ?? 0), threat = p.Threat(now), room = p.Holds - p.Stock + stores.Where(s => !s.Finished).Sum(s => s.Boxes.Count * 40000f), most = p.Stock + grown + carried;
         bool pit = p.Works.Any(w => w is Pit), wall = p.Wall != null; var ideas = new List<(string what, float good, float hours, System.Func<string?> plan)>();
         float Of(System.Func<EntityBehaviorBody, float> f) => voices.Count == 0 ? 0 : voices.Average(f);
-        float turn = Turning(p), cold = Of(b => (p.Own.ContainsKey(b.Person) ? .2f : 1) * GameMath.Clamp((21 - b.Night + turn) / 9, .25f, 1.6f)); if (beds < n) ideas.Add(("a hut", cold * Math.Min(1, (n - beds) / 4f + .4f), 30, () => Home(p, cold)));
+        float turn = Turning(p), cold = Of(b => (p.Own.ContainsKey(b.Person) ? .2f : 1) * GameMath.Clamp((21 - b.Night + turn) / 9, .25f, 1.6f)); if (beds < n) ideas.Add(("a hut", cold * Math.Min(1, (n - beds) / 4f + .4f), 30, () => Home(p, beds == 0 ? 2 : cold)));
         if (most > 0 && room < grown + carried) { bool silo = grain > .55f * grown && stores.Count > 0; ideas.Add((silo ? "a silo" : "a granary", Of(b => .35f + 1.4f * b.Lean) * Math.Min(1.5f, most / (n * 1.6f * EntityBehaviorBody.Daily)), 22, () => silo ? House(p, "silo", 3, 3, 3, 3) : House(p, "granary", 5, 4, 2, GameMath.Clamp(n / 2, 3, 6)))); }
         float walls = Of(b => b.Fear * 1.3f + Math.Min(.6f, threat * .06f)); if (!wall && pit && p.Pit != null) ideas.Add(("a wall", walls + .1f, 60, () => Round(p)));
         if (p.Smithy == null && sys.Metal.Known && p.Lodes.ContainsValue(Goods.Clay) && (p.Grit.Count > 0 || p.Lodes.ContainsValue(Goods.Ore))) ideas.Add(("a smithy", .7f * walls + (beds >= n ? .4f : .1f), 16, () => Works_(p)));

@@ -47,14 +47,18 @@ public partial class AiTaskLive
         bool axe = Held.Any(t => t.Tool == EnumTool.Axe); var bring = Pack.Where(s => Goods.Of(s.Itemstack.Collectible) is var g && g >= 0 && works.Lack[g] > 0 && (g != Goods.Log || axe) && (g != Goods.Straw || Smithy.Is(s.Itemstack, "drygrass"))).ToList(); float load = 0; foreach (var g in bring.GroupBy(s => Goods.Of(s.Itemstack.Collectible))) load += Math.Min(works.Lack[g.Key], g.Sum(s => s.StackSize)) * (g.Key switch { Goods.Clay => ClaySecs, Goods.Ore => OreSecs, Goods.Log => LogSecs, _ => StickSecs });
         // with more of it still to be had right here, there is no call to go home yet
         if (load > 0) { float all = 0; for (int g = 0; g < Goods.Kinds; g++) all += works.Lack[g] * (g switch { Goods.Clay => ClaySecs, Goods.Ore => OreSecs, Goods.Log => LogSecs, _ => StickSecs }); float worth = rate * Math.Min(200, load) / (Walk(works.Chest.ToVec3d()) + 8); Do(ref best, "bringing to the smithy", works.Chest, 4, Math.Min(rate * 1.6f, worth) * (Walk(works.Chest.ToVec3d()) < 14 ? 1.3f : 1), () => Bring(works), false); }
-        // ---- fetching what is known to lie farther off
-        if (day) foreach (var (good, secs, many) in new[] { (Goods.Clay, ClaySecs, 20), (Goods.Ore, OreSecs, 6) })
-        {
-            if (want[good] <= 0) continue; BlockPos? to = null; double bd = 1e9; foreach (var l in place.Lodes) if (l.Value == good && !Hopeless(l.Key)) { double d = l.Key.DistanceTo(here.AsBlockPos); if (d < bd) { bd = d; to = l.Key; } }
-            if (to == null) { if (good == Goods.Clay) Prospect(ref best, place, here, rate * .5f); continue; } if (bd < 30) { if (bd < 12 && Goods.Lode(world.BlockAccessor.GetBlock(to), world) != good) place.Lodes.Remove(to); continue; }
-            float t = many * secs; Offer(ref best, new(good == Goods.Clay ? "going for clay" : "going for ore", rate * t / (2 * Walk(to.ToVec3d()) * Round(to.ToVec3d()) + t), to.ToVec3d().Add(.5, 1, .5), 5, .5f, "look", null) { Search = 14000 });
-        }
+        if (day && want[Goods.Clay] > 0 && !place.Lodes.ContainsValue(Goods.Clay)) Prospect(ref best, place, here, rate * .5f);
         if (want[Goods.Ore] > 0 && day) Panning(ref best, place, here, rate);
+    }
+    /// <summary>What they need and cannot see from here, but one of them has seen somewhere: clay, ore, a wood.</summary>
+    void Afar(ref Act? best, Place place, Vec3d here, float dark)
+    {
+        if (world.Calendar.HourOfDay is < 6 or > 15 || dark > .4f) return; foreach (var (good, secs, many, what) in new[] { (Goods.Clay, ClaySecs, 20, "going for clay"), (Goods.Ore, OreSecs, 6, "going for ore"), (Goods.Log, LogSecs, 12, "going to the wood") })
+        {
+            if (want[good] <= 0 || good == Goods.Log && !Held.Any(t => t.Tool == EnumTool.Axe)) continue; BlockPos? to = null; double bd = 1e9; foreach (var l in place.Lodes) if (l.Value == good && !Hopeless(l.Key)) { double d = l.Key.DistanceTo(here.AsBlockPos); if (d < bd) { bd = d; to = l.Key; } }
+            if (to == null) continue; if (bd < 30) { if (bd < 12 && (good == Goods.Log ? world.BlockAccessor.GetBlock(to) is not BlockLog : Goods.Lode(world.BlockAccessor.GetBlock(to), world) != good)) place.Lodes.Remove(to); continue; }
+            Offer(ref best, new(what, want[good] * many * 6 / (2 * Walk(to.ToVec3d()) * Round(to.ToVec3d()) + many * secs), to.ToVec3d().Add(.5, good == Goods.Log ? 0 : 1, .5), 6, .5f, "look", null) { Search = 14000 });
+        }
     }
     /// <summary>Sand and gravel hold a little of what the hills are made of. With a pan and patience it can be washed out.</summary>
     void Panning(ref Act? best, Place place, Vec3d here, float rate)
