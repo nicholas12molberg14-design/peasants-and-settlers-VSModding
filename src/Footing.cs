@@ -66,6 +66,13 @@ public class Footing(ICoreAPI api)
         if (under.Any(p => Stand(p))) return null; return under.SelectMany(p => BlockFacing.HORIZONTALS.Select(f => Spot(p.AddCopy(f)))).Where(q => q != null).OrderBy(q => q!.ToVec3d().Add(.5, 0, .5).SquareDistanceTo(at)).FirstOrDefault();
     }
 
+    /// <summary>The nearest spot within a couple of blocks that has room to stand and somewhere to go from there.</summary>
+    public Vec3d? Elbow(Vec3d at, int dim)
+    {
+        var me = new BlockPos((int)Math.Floor(at.X), (int)Math.Floor(at.Y + .05), (int)Math.Floor(at.Z), dim); Vec3d? best = null; double bd = 9;
+        for (int x = -2; x <= 2; x++) for (int y = -2; y <= 3; y++) for (int z = -2; z <= 2; z++) if (me.AddCopy(x, y, z) is var p && p.ToVec3d().Add(.5, .01, .5) is var v && v.DistanceTo(at) is > .6 and var d && d < bd && Stand(p) && Pocket(p) == null) { bd = d; best = v; }
+        return best;
+    }
     /// <summary>Some spot one step away.</summary>
     public BlockPos? Beside(BlockPos me, Random by) => Foot(me) is { } at ? Steps(at).Where(n => n.Y >= at.Y - 1).OrderBy(_ => by.Next()).FirstOrDefault() : null;
 
