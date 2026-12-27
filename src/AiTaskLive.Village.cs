@@ -43,8 +43,9 @@ public partial class AiTaskLive
         if (want[Goods.Earth] > 0 && Bank(place, here) is { } dig) Offer(ref best, new("digging earth", want[Goods.Earth] / (Walk(dig.ToVec3d()) + 6) * 6 * Sight(dark), dig.ToVec3d().Add(.5, 1, .5), 2.2f, 5, "gather", () => { if (Soft(dig) && Spare(place, dig)) { world.BlockAccessor.BreakBlock(dig, null); Sweep(dig.ToVec3d().Add(.5, .5, .5)); } }, dig));
         if (place.Pit is { } pit && want[Goods.Stone] > 0 && pit.Face.Where(f => Around.Free(f, entity.EntityId) && !Hopeless(f)).OrderBy(f => f.DistanceTo(here.AsBlockPos)).FirstOrDefault() is { } face)
         {
-            float yield = 4 + 7 * (1 - (float)Math.Exp(-body.Practice("quarrying") / 30)); var at = face.ToVec3d().Add(.5, 0, .5);
-            Offer(ref best, new("quarrying", want[Goods.Stone] * yield / (Walk(at) * 1.6f + 18) * 6 * Sight(dark), at, .8f, 18, "work", () => { if (world.GetItem(new AssetLocation("game:stone-" + pit.Rock)) is { } s) { world.SpawnItemEntity(new ItemStack(s, (int)yield), entity.Pos.XYZ.Add(0, .3, 0)); body.Practise("quarrying"); world.PlaySoundAt(new AssetLocation("game:sounds/block/rock-break-pickaxe"), entity, null, true, 20); Sweep(entity.Pos.XYZ); } }, face) { Search = 9000 });
+            // wedges, bars and hammers in place of a metal pick: a block of rock gives what it gives the game, and a good hand only gets there sooner
+            float yield = 2.5f, takes = 18 * body.Slow("quarrying"); var at = face.ToVec3d().Add(.5, 0, .5);
+            Offer(ref best, new("quarrying", want[Goods.Stone] * yield / (Walk(at) * 1.6f + takes) * 6 * Sight(dark), at, .8f, takes, "work", () => { if (world.GetItem(new AssetLocation("game:stone-" + pit.Rock)) is { } s) { world.SpawnItemEntity(new ItemStack(s, world.Rand.Next(2, 4)), entity.Pos.XYZ.Add(0, .3, 0)); body.Practise("quarrying"); world.PlaySoundAt(new AssetLocation("game:sounds/block/rock-break-pickaxe"), entity, null, true, 20); Sweep(entity.Pos.XYZ); } }, face) { Search = 9000 });
         }
     }
     static string Craft_(Job j) => j switch { Job.Lay => "masonry", Job.Clear or Job.Fill => "digging", _ => "building" };
@@ -69,7 +70,7 @@ public partial class AiTaskLive
     /// <summary>Putting food by, and going to it when there is nothing in hand.</summary>
     void Store(ref Act? best, Place place, float full, float food, float raw)
     {
-        float over = food + .8f * raw - 450 - 700 * Math.Max(0, .8f - full); if (over > 150) foreach (var h in place.Stores)
+        float over = food + .8f * raw - .5f * EntityBehaviorBody.Daily - 1500 * Math.Max(0, .8f - full); if (over > 150) foreach (var h in place.Stores)
         {
             var goods = Pack.Where(s => FoodIn(s.Itemstack) + RawIn(s.Itemstack) > 0 && Places.Boxes(place).Any(b => Slot(b, s.Itemstack) != null)).ToList(); if (goods.Count == 0) break; if (Hopeless(h.Step)) continue; var at = h.Step.ToVec3d().Add(.5, 0, .5); float dry = Math.Max(.2f, 1 - place.Stock / Places.Wish(place));
             Offer(ref best, new("putting food by", Math.Min(over, 2000) * .025f * dry / (Walk(at) + 3) * 6, at, 1.2f, 3, "work", () => PutBy(h, over))); break;
