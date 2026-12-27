@@ -31,7 +31,7 @@ public class AiTaskWary(EntityAgent entity, JsonObject task, JsonObject ai) : Ai
     bool Shy(Entity e) => HearthfolkSystem.Of(world)?.Game.Of(e) != null;
     bool Safe() { long now = world.ElapsedMilliseconds; if (now - asked < 400) return safe; asked = now; return safe = Mind?.Refuge() != null || HearthfolkSystem.Of(world)?.Around.Fires(entity.Pos.XYZ, 7, entity.Pos.Dimension).Any(f => f.IsBurning && f.Pos.DistanceTo(entity.Pos.AsBlockPos) < 7) == true; }
     long asked = -9999; bool safe; AiTaskLive? Mind => entity.GetBehavior<EntityBehaviorTaskAI>()?.TaskManager.GetTask<AiTaskLive>();
-    public override bool ShouldExecute() { if (!base.ShouldExecute() || targetEntity == null) return false; /* they stand up to what is already coming, never to a wild thing that would have left them alone */ if ((!Shy(targetEntity) || AiTaskLive.Hunts(targetEntity)) && Mind?.Bold() == true) return false; Run(this) = Math.Max(16, Beasts.Comes(targetEntity) + 9); return true; }
+    public override bool ShouldExecute() { if (!base.ShouldExecute() || targetEntity == null) return false; if (Mind?.Roused(targetEntity) == true) return false; /* they stand up to what is already coming, never to a wild thing that would have left them alone */ if ((!Shy(targetEntity) || AiTaskLive.Hunts(targetEntity)) && Mind?.Bold() == true) return false; Run(this) = Math.Max(16, Beasts.Comes(targetEntity) + 9); return true; }
 
     readonly Dictionary<long, (float share, double when)> used = []; double Now => world.Calendar.TotalHours;
     /// <summary>How near this one may come by now. What they got used to is forgotten again within a day.</summary>

@@ -29,6 +29,8 @@ public class Place(BlockPos centre)
     /// <summary>What they have found out about the country: where clay and ore show, which gravel is worth washing, and where any of them has looked.</summary>
     public readonly Dictionary<BlockPos, int> Lodes = []; public readonly HashSet<BlockPos> Grit = []; public readonly HashSet<(int, int)> Been = []; /// <summary>Animals lately chased off the beds, and the hour they may be back.</summary>
     public readonly Dictionary<long, double> Shooed = [];
+    /// <summary>The beast they have all gone out against, and until when.</summary>
+    public (long id, long until) Quarry;
     public void See(Surroundings around, Vec3d at, int dim) { Been.Add(((int)at.X >> 5, (int)at.Z >> 5)); var (lodes, grit) = around.Ground(at, 34, dim); foreach (var (k, spot, food) in around.Forage(at, 34, dim)) if (spot != null && food > 120) Larder[k] = (spot, food); else Larder.Remove(k); foreach (var (p, g) in lodes) if (Lodes.Count < 1800) Lodes.TryAdd(p, g); foreach (var p in grit) if (Grit.Count < 400) Grit.Add(p); }
     long rocky = -99999999; public void Rock() => rocky = Environment.TickCount64; /// <summary>Whether anybody has lately come up against rock without the means to break it.</summary>
     public bool Rocky => Environment.TickCount64 - rocky < 120000;

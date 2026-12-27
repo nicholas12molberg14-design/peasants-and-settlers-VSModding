@@ -220,12 +220,20 @@ public partial class AiTaskLive
     float Scars(Vec3d at) { float s = 0; foreach (var (x, z, w) in scars) { double d = (x - at.X) * (x - at.X) + (z - at.Z) * (z - at.Z); if (d < 900) s += w * (float)Math.Exp(-d / 200); } return s / Math.Max(.4f, Mettle); }
     void Fight(ref Act? best, Vec3d here)
     {
-        if (dangers.Length == 0 || !Bold()) return; var foe = dangers.Where(e => !(missed.TryGetValue(e.EntityId, out long wait) && wait > world.ElapsedMilliseconds)).MinBy(e => e.Pos.DistanceTo(here)); if (foe == null) return; float far = (float)foe.Pos.DistanceTo(here); bool spears = Pack.Where(s => s.Itemstack.Collectible is Item i && Game.Flies(i) != null).Sum(s => s.StackSize) > 1; if (far > 24 || foe.FeetInLiquid) return;
+        if (dangers.Length == 0 || !Bold() && !dangers.Any(Roused)) return; var foe = dangers.Where(e => !(missed.TryGetValue(e.EntityId, out long wait) && wait > world.ElapsedMilliseconds)).MinBy(e => e.Pos.DistanceTo(here) + (Hunts(e) ? 0 : Roused(e) ? 5 : 50)); if (foe == null) return; float far = (float)foe.Pos.DistanceTo(here); bool spears = Pack.Where(s => s.Itemstack.Collectible is Item i && Game.Flies(i) != null).Sum(s => s.StackSize) > 1; if (far > 24 || foe.FeetInLiquid) return;
         // a wild animal that is minding its own business is left to
-        if (Game.Of(foe) != null && !Hunts(foe)) return; if (Place is { } p && p.Alarm < world.ElapsedMilliseconds - 5000) p.Alarm = world.ElapsedMilliseconds;
+        if (Game.Of(foe) != null && !Hunts(foe) && !Roused(foe)) return; if (Place is { } p && p.Alarm < world.ElapsedMilliseconds - 5000) p.Alarm = world.ElapsedMilliseconds;
         Offer(ref best, new("fighting", 60, foe.Pos.XYZ, spears && far > 5 ? 9 : 2.3f + foe.CollisionBox.XSize / 2, .7f, spears && far > 5 ? "throw" : "hit", () => { float hp = foe.GetBehavior<EntityBehaviorHealth>()?.Health ?? 0; if (foe.EntityId != facing || hp < hurt) { facing = foe.EntityId; hurt = hp; blows = 0; } else if (++blows > 12) { missed[facing] = world.ElapsedMilliseconds + 240000; blows = 0; } /* what cannot be got at is let be */ if (spears && foe.Pos.DistanceTo(entity.Pos.XYZ) > 4) Throw(foe); else Strike(foe); }) { Prey = foe });
     }
-    long facing; float hurt; int blows;
+    /// <summary>A beast that has taken to the middle of the village keeps everybody from their work and their beds. When enough of them are together with spears in hand to bring it down cheaply, they go for it, and whoever is by joins in.</summary>
+    public bool Roused(Entity e)
+    {
+        if (Place is not { } p || !e.Alive || e.Pos.DistanceTo(p.Centre.ToVec3d()) > 32 || Mettle < .3f || AiTaskLive.Dread(entity) < 1) return false; long now = world.ElapsedMilliseconds; if (p.Quarry.id == e.EntityId && p.Quarry.until > now) return true;
+        if (now - roused < 3000 || Beasts.Comes(e) <= 0 || e.Pos.DistanceTo(entity.Pos) > 20 || Volley <= 0 || world.BlockAccessor.GetLightLevel(entity.Pos.AsBlockPos, EnumLightLevelType.MaxTimeOfDayLight) < 12) return false; roused = now;
+        var herd = world.GetEntitiesAround(e.Pos.XYZ, 12, 6, o => o == e || Bites(o) && Beasts.Comes(o) > 0); int armed = world.GetEntitiesAround(entity.Pos.XYZ, 14, 6, o => o != entity && o.Alive && !Asleep(o) && Live(o)?.Volley > 0).Length; if (armed < 2 || Costs(herd) > .25f) return false;
+        p.Quarry = (e.EntityId, now + 90000); Ends["called out against " + e.Code.Path] = Ends.GetValueOrDefault("called out against " + e.Code.Path) + 1; return true;
+    }
+    long roused = -9999; long facing; float hurt; int blows;
     internal static bool Hunts(Entity e) => e.GetBehavior<EntityBehaviorTaskAI>()?.TaskManager.ActiveTasksBySlot.Any(t => t is AiTaskSeekEntity or AiTaskMeleeAttack or AiTaskThrowAtEntity) == true;
     void Strike(Entity foe)
     {
