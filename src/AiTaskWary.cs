@@ -5,6 +5,7 @@ using HarmonyLib;
 using Vintagestory.API.Common;
 using Vintagestory.API.Common.Entities;
 using Vintagestory.API.Datastructures;
+using Vintagestory.API.MathTools;
 using Vintagestory.GameContent;
 
 namespace Hearthfolk;
@@ -25,7 +26,7 @@ public class AiTaskWary(EntityAgent entity, JsonObject task, JsonObject ai) : Ai
     }
     /// <summary>How fast it is coming this way, as a part of a walk. One that only roots about at a distance is kept an eye on, and the work goes on.</summary>
     float Closing(Entity e) { if (AiTaskLive.Hunts(e)) return 1; var m = e.Pos.Motion; double x = entity.Pos.X - e.Pos.X, z = entity.Pos.Z - e.Pos.Z, d = Math.Max(.1, Math.Sqrt(x * x + z * z)); return Math.Clamp((float)((m.X * x + m.Z * z) / d) / .012f, 0, 1); }
-    public override bool CanSense(Entity e, double range) => entity.Pos.DistanceTo(e.Pos) is var far && far <= Farthest && far <= Room(e) && !(Shy(e) && Safe()) && base.CanSense(e, range);
+    public override bool CanSense(Entity e, double range) => entity.Pos.DistanceTo(e.Pos) is var far && far <= Farthest && far <= Room(e) && !(!AiTaskLive.Hunts(e) && (Math.Abs(entity.Pos.Y - e.Pos.Y) > 5 /* up on a bank or down a hole it is no matter */ || let.TryGetValue(e.EntityId, out double until) && until > Now)) && !(Shy(e) && Safe()) && base.CanSense(e, range);
     /// <summary>What lives keeps away from a fire. What walks in the dark doesn't care.</summary>
     bool Shy(Entity e) => HearthfolkSystem.Of(world)?.Game.Of(e) != null;
     bool Safe() { long now = world.ElapsedMilliseconds; if (now - asked < 400) return safe; asked = now; return safe = Mind?.Refuge() != null || HearthfolkSystem.Of(world)?.Around.Fires(entity.Pos.XYZ, 7, entity.Pos.Dimension).Any(f => f.IsBurning && f.Pos.DistanceTo(entity.Pos.AsBlockPos) < 7) == true; }
@@ -35,6 +36,8 @@ public class AiTaskWary(EntityAgent entity, JsonObject task, JsonObject ai) : Ai
     readonly Dictionary<long, (float share, double when)> used = []; double Now => world.Calendar.TotalHours;
     /// <summary>How near this one may come by now. What they got used to is forgotten again within a day.</summary>
     float Share(long id) => used.TryGetValue(id, out var u) ? Math.Min(1, u.share + (float)(Now - u.when) / 24) : 1;
-    public override void FinishExecute(bool cancelled) { if (targetEntity is { Alive: true } it) used[it.EntityId] = (Math.Max(.3f, Share(it.EntityId) * .85f), Now); string what = "wary of " + (targetEntity?.Code.Path ?? "nothing"); AiTaskLive.Ends[what] = AiTaskLive.Ends.GetValueOrDefault(what) + 1; base.FinishExecute(cancelled); }
+    readonly Dictionary<long, double> let = []; Vec3d? stood;
+    public override void StartExecute() { stood = entity.Pos.XYZ; base.StartExecute(); }
+    public override void FinishExecute(bool cancelled) { if (targetEntity is { Alive: true } near && stood?.DistanceTo(entity.Pos.XYZ) < 1.5) let[near.EntityId] = Now + 1; /* with nowhere to run to, they get on with things and keep an eye on it */ if (targetEntity is { Alive: true } it) used[it.EntityId] = (Math.Max(.3f, Share(it.EntityId) * .85f), Now); string what = "wary of " + (targetEntity?.Code.Path ?? "nothing"); AiTaskLive.Ends[what] = AiTaskLive.Ends.GetValueOrDefault(what) + 1; base.FinishExecute(cancelled); }
     public override void OnEntityHurt(DamageSource source, float damage) { if (source.GetCauseEntity() is { } by) foreach (long id in used.Keys.ToList()) if (id == by.EntityId || world.GetEntityById(id)?.FirstCodePart() == by.FirstCodePart()) used.Remove(id); base.OnEntityHurt(source, damage); }
 }
