@@ -61,7 +61,7 @@ public partial class AiTaskLive : AiTaskBase
     float Fed => entity.GetBehavior<EntityBehaviorHunger>()?.Saturation ?? 0;
 
     /// <summary>What could hurt them, judged by whether it bites and not by its name.</summary>
-    internal static bool Bites(Entity e) => e.Alive && !e.HasBehavior<EntityBehaviorBody>() && e is not EntityPlayer && e.GetBehavior<EntityBehaviorTaskAI>()?.TaskManager.AllTasks.Any(t => t is AiTaskMeleeAttack or AiTaskMeleeAttackR or AiTaskThrowAtEntity or AiTaskShootAtEntityR) == true;
+    public static bool Bites(Entity e) => e.Alive && !e.HasBehavior<EntityBehaviorBody>() && e is not EntityPlayer && e.GetBehavior<EntityBehaviorTaskAI>()?.TaskManager.AllTasks.Any(t => t is AiTaskMeleeAttack or AiTaskMeleeAttackR or AiTaskThrowAtEntity or AiTaskShootAtEntityR) == true;
     Entity[] dangers = []; int baffled; bool shut; float alight; // shut in, and at work on the way out: that isn't forgotten over a meal
     bool Beyond(BlockPos at) => Place is { } p && Places.Beyond(p, at, entity.Pos.AsBlockPos);
     void Offer(ref Act? best, Act a) { if (a.Reach < 50 && a.Name != "fighting") foreach (var d in dangers) { double q = d.Pos.DistanceTo(a.At); if (q < 25) a.Worth *= (float)(.02 + .98 * q * q * q * q / 390625); } if (a.Reach < 50 && a.Name is not ("fighting" or Refuge_)) a.Worth /= 1 + Scars(a.At); if (abode != null && a.Reach < 50 && a.Prey == null && a.Name is not ("fighting" or Refuge_ or "going home" or "going foraging" or "exploring" or "going to the wood" or "going for reeds" or "going for clay" or "going for ore")) // those have it in already
@@ -107,7 +107,7 @@ public partial class AiTaskLive : AiTaskBase
             else Offer(ref best, new(work.Cut ? "digging out" : "piling up steps", 60, stand.ToVec3d().Add(.5, 0, .5), 1.2f, work.Cut && Footing.Rock(work.At) ? 18 * body.Slow("quarrying") : 5, "gather", () => { if (Soft(earth ?? work.At) || work.Cut && Footing.Rock(work.At)) Footing.Do(work, earth); baffled = Footing.ShutIn(entity.Pos.AsBlockPos) ? 4 : 0; }, work.At));
         }
         // ---- food in hand
-        if (full < .8f && Pack.Where(s => FoodIn(s.Itemstack) > 0).OrderByDescending(s => Trust(s.Itemstack.Collectible.Code.ToString())).ThenBy(s => Surroundings.Lasts(s.Itemstack.Collectible)).FirstOrDefault() is { } meal && Trust(meal.Itemstack.Collectible.Code.ToString()) is > 0 and var sure && (sure == 1 || (entity.GetBehavior<EntityBehaviorHealth>()?.Health ?? 15) > 11 || full < .1f))
+        if (full < .8f && Pack.Where(s => FoodIn(s.Itemstack) > 0).OrderByDescending(s => Trust(s.Itemstack.Collectible.Code.ToString())).ThenBy(s => Surroundings.Left(world, s)).FirstOrDefault() is { } meal && Trust(meal.Itemstack.Collectible.Code.ToString()) is > 0 and var sure && (sure == 1 || (entity.GetBehavior<EntityBehaviorHealth>()?.Health ?? 15) > 11 || full < .1f))
             Offer(ref best, new("eating", (1 - full) * (1 - full) * 70 * sure, here, 99, 1.6f, "eat", () => body.Eat(meal)));
 
         // ---- the fire: the one that is worth walking to
@@ -171,7 +171,7 @@ public partial class AiTaskLive : AiTaskBase
         var home_ = fire?.Pos ?? body.Hearth; var roof = home_ != null && Math.Max(rain, body.Lately.Wet) > .15f && Lasts(home_, 1) == 1 ? home_ : null;
         // ---- the ground: one more plant is worth all it will feed them, less for being a long way off, less the more there is in the ground already, and nothing to somebody who won't live to see it
         var plots = (place?.Centre ?? body.Hearth) is { } midst ? Fields.Land(midst) : [] /* what is sown by some fire a mile off is seen to by nobody */; int unsown = Pack.Where(s => s.Itemstack.Collectible.NutritionProps == null && Fields.Of(s.Itemstack.Collectible) != null).Sum(s => s.StackSize); var worthOf = new Dictionary<CollectibleObject, float>();
-        float Sown(Plant p, Plot at) => Fields.Yields(p, at.Pos, at.Moist, at.Left[(int)p.Eats]) * Future;
+        float Sown(Plant p, Plot at) => Fields.Yields(p, at.Pos, at.Moist, at.Left[(int)p.Eats]) * Future * (p.Again > 0 ? 1 : place?.Hungry(p.Days, Fields.Stays(place.Centre, p.Days, p.Keeps)) ?? 1);
         float SeedWorth(CollectibleObject c) { if (worthOf.TryGetValue(c, out float v)) return v; var p = Fields.Of(c); var at = plots.FirstOrDefault(); return worthOf[c] = p == null ? 0 : (at != null ? Sown(p, at) : Fields.Yields(p, here.AsBlockPos, .5f, 50) * Future * .7f) * .6f / (1 + unsown / 4f); }
         // nobody can use more of a tree than the fire takes in a night
         float Worth(Gives g, BlockPos p, float walk) { if (g.Tree) { if (freshWorth <= 0 && stickWorth <= 0 && want[Goods.Log] <= 0) return 0; if (roof != null && p.DistanceTo(roof) < 7) return 0; int n = Around.Trunk(p); g = g with { BurnSeconds = Math.Min(700, g.BurnSeconds * n), Work = 2 + g.Work * n * .6f, Logs = n, Sticks = g.Sticks + (place?.Wood is { } own && p.DistanceTo(own) < 20 ? 1 : 0) }; } return (Good(g) + g.BurnSeconds * 3.5f * freshWorth + g.Sticks * stickWorth / (1 + twigs / 3) + g.Straw * strawWorth + (g.Tree ? Math.Min(8, g.Logs) * want[Goods.Log] : 0) + Math.Min(4, g.Stones) * want[Goods.Stone] + g.Much * want[g.Lode] * (g.Lode > 0 ? 1 : 0) + (g.Seed == null ? 0 : g.Seeds * SeedWorth(g.Seed))) * seen / (walk + g.Work + 1.5f) * 6; }
@@ -211,7 +211,7 @@ public partial class AiTaskLive : AiTaskBase
                 if (held.Any(t => t.Tool == EnumTool.Knife)) Offer(ref best, new("butchering", cut, at, 1.8f, meat.Cutting, "work", () => { if (Pack.FirstOrDefault(s => s.Itemstack.Collectible.Tool == EnumTool.Knife) is { } blade) blade.Itemstack.Collectible.DamageItem(world, entity, blade); Game.Cut(e, meat); Sweep(e.Pos.XYZ); }, e.Pos.AsBlockPos)); else for (int k = 0; k < would.Length; k++) if (lacking[k].Kind == EnumTool.Knife) would[k] = Math.Max(would[k], cut);
                 continue;
             }
-            if (!Dares(e)) continue; float tough = e.GetBehavior<EntityBehaviorHealth>()?.Health ?? 1, far = GameMath.Clamp(meat.Shy + 1, 4, 12), hand = body.Practice("throwing");
+            flesh *= Pays(e) * Math.Max(Game.Spare(e), Math.Clamp((.2f - full) / .2f, 0, 1)) /* only the starving take the last of a herd */; if (flesh <= 0) continue; float tough = e.GetBehavior<EntityBehaviorHealth>()?.Health ?? 1, far = GameMath.Clamp(meat.Shy + 1, 4, 12), hand = body.Practice("throwing");
             float Hunt(Item spear) => flesh * .7f / (way + (float)(Math.Ceiling(tough / Math.Max(.1f, Game.Hits(spear))) * 12 / Game.Chance(e, far, hand)) + meat.Cutting) * 6;
             if (held.Find(t => Game.Flies(t) != null) is { } mine) Offer(ref best, new("hunting", Hunt(mine), at, far, .6f, "throw", () => Throw(e)) { Prey = e }); else for (int k = 0; k < would.Length; k++) if (Game.Flies(lacking[k].Tool) != null) would[k] = Math.Max(would[k], Hunt(lacking[k].Tool));
         }

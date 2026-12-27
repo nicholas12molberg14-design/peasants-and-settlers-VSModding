@@ -52,6 +52,13 @@ public class Game(ICoreServerAPI api)
     /// <summary>Wild, on dry land, and nobody's: tame animals belong to whoever tamed them, and a spear thrown into a lake is gone.</summary>
     public IEnumerable<(Entity animal, Meat meat)> About(Vec3d at, float range) => api.World.GetEntitiesAround(at, range, 14, e => e is EntityAgent and not EntityPlayer && !e.HasBehavior<EntityBehaviorBody>() && e.WatchedAttributes.GetInt("generation") == 0 && !e.FeetInLiquid && !e.Swimming)
         .Select(e => (e, m: Of(e)!)).Where(x => x.m != null && (x.e.Alive || Fresh(x.e)));
+    readonly Dictionary<string, (float share, long until)> herds = []; const int Breeders = 4;
+    /// <summary>How freely one of these can be taken. They breed once or twice a year at best and strays wander in seldom, so a herd that is eaten does not come back: a male and some mothers are left be, and the young with them.</summary>
+    public float Spare(Entity e)
+    {
+        string kind = e.FirstCodePart(); if (e.Code.Path.Contains("-baby-")) return 0; string key = $"{kind} {(int)e.Pos.X >> 6} {(int)e.Pos.Z >> 6}"; long now = api.World.ElapsedMilliseconds; if (herds.TryGetValue(key, out var h) && h.until > now) return h.share;
+        int grown = api.World.GetEntitiesAround(e.Pos.XYZ, 90, 40, o => o.Alive && o.FirstCodePart() == kind && !o.Code.Path.Contains("-baby-")).Length; float share = Math.Clamp((grown - Breeders) / 4f, 0, 1); herds[key] = (share, now + 20000); return share;
+    }
     /// <summary>Dead and not yet cut up. One that a player has begun on is the player's.</summary>
     public static bool Fresh(Entity e) => !e.Alive && e.GetBehavior<EntityBehaviorHarvestable>() is { IsHarvested: false, DropsGenerated: false };
     public static float Weight(Entity e) => e.GetBehavior<EntityBehaviorHarvestable>()?.AnimalWeight ?? 1;

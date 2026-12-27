@@ -89,13 +89,20 @@ public class EntityBehaviorBody(Entity entity) : EntityBehavior(entity)
         return t + Math.Min(6, close * 2f) * (1 + .7f * walls);
     }
 
+    double aired = -9;
+    /// <summary>What they carry goes off by the game's own clock, as it does for a player. The game only winds that clock for players and for chests. What has rotted is thrown away.</summary>
+    void Spoil()
+    {
+        if (entity.GetBehavior<EntityBehaviorVillagerInv>()?.Inventory is not { } inv) return;
+        foreach (var s in inv) { if (s.Empty) continue; s.Itemstack.Collectible.UpdateAndGetTransitionStates(entity.World, s); if (Surroundings.Rotten(s)) { entity.World.SpawnItemEntity(s.TakeOutWhole(), entity.Pos.XYZ); s.MarkDirty(); } }
+    }
     public override void OnGameTick(float dt)
     {
         if (entity.World.Side != EnumAppSide.Server || !entity.Alive || (acc += dt) < 1) return; acc = 0;
         double now = entity.World.Calendar.TotalHours; if (last < 0) last = now; float h = (float)Math.Min(2, now - last); last = now; if (h <= 0) return;
         // the game's own hunger is that of a player on the run all day, about two thousand a day; these get by on nine hundred
         if (!plain) { plain = true; entity.Stats.Remove("hungerrate", HearthfolkSystem.Id); } // earlier worlds had them eat less
-        _ = Person; Slept(now); if (entity.GetBehavior<EntityBehaviorHunger>() is { } hunger) Lean += (1 - hunger.Saturation / hunger.MaxSaturation - Lean) * Math.Min(1, h / 36); if (Fear > 0) Fear *= (float)Math.Exp(-h / 130);
+        if (now - aired > 1) { aired = now; Spoil(); } _ = Person; Slept(now); if (entity.GetBehavior<EntityBehaviorHunger>() is { } hunger) Lean += (1 - hunger.Saturation / hunger.MaxSaturation - Lean) * Math.Min(1, h / 36); if (Fear > 0) Fear *= (float)Math.Exp(-h / 130);
         if (HearthfolkSystem.Of(entity.World)?.Paths is { } paths) { var under = entity.Pos.AsBlockPos.Down(); if (trod != null && !under.Equals(trod) && under.DistanceTo(trod) < 5) { paths.Step(under); if (under.DistanceTo(trod) > 1.8) paths.Step(new BlockPos((under.X + trod.X) / 2, (under.Y + trod.Y) / 2, (under.Z + trod.Z) / 2, under.dimension)); } trod = under; }
         Felt = FeltAt(entity.Pos.XYZ); bool moving = (entity as EntityAgent)?.Controls.TriesToMove == true; bool idle = Asleep || Doing is null or "" or "warming-up" or "standing-guard" or "sitting-down-together" or "looking-around" or "eating" or "sleeping"; float easy = 9 - (moving ? 5 : idle ? 0 : 4); // work warms nearly as well as walking
         Warmth += h * GameMath.Clamp((Felt - easy) / 55, -.5f, .45f);
@@ -114,7 +121,7 @@ public class EntityBehaviorBody(Entity entity) : EntityBehavior(entity)
     public bool Eat(ItemSlot slot)
     {
         var a = (EntityAgent)entity; var n = slot.Itemstack?.Collectible.GetNutritionProperties(entity.World, slot.Itemstack, a); if (n == null) return false; string code = slot.Itemstack!.Collectible.Code.ToString();
-        float bite = Knows(code) == 0 ? .15f : 1; slot.TakeOut(1); slot.MarkDirty(); a.ReceiveSaturation(n.Satiety * bite, n.FoodCategory); a.PlayEntitySound("eat"); Learn(code, n.Health < 0);
+        float bite = (Knows(code) == 0 ? .15f : 1) * GlobalConstants.FoodSpoilageSatLossMul(slot.Itemstack.Collectible.UpdateAndGetTransitionState(entity.World, slot, EnumTransitionType.Perish)?.TransitionLevel ?? 0, slot.Itemstack, a); slot.TakeOut(1); slot.MarkDirty(); a.ReceiveSaturation(n.Satiety * bite, n.FoodCategory); a.PlayEntitySound("eat"); Learn(code, n.Health < 0);
         if (n.Health < 0)
         {
             foreach (var e in entity.World.GetEntitiesAround(entity.Pos.XYZ, 14, 6)) e.GetBehavior<EntityBehaviorBody>()?.Learn(code, true);

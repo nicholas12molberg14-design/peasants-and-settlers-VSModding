@@ -116,6 +116,8 @@ public partial class AiTaskLive
         if (bag.Free > 1) return; var spare = Pack.Where(s => Goods.Of(s.Itemstack.Collectible) is >= 0 and var g && want[g] <= .5f).ToList(); if (spare.Count == 0 || !spare.Any(s => Of_(near).Any(b => Slot(b, s.Itemstack) != null))) return;
         Offer(ref best, new("putting things by", 60f / (Walk(at) + 6), at, 1.2f, 3, "work", () => { foreach (var s in spare) foreach (var b in Of_(near)) { if (s.Empty) break; if (Slot(b, s.Itemstack) is not { } to) continue; s.TryPutInto(world, to, s.StackSize); s.MarkDirty(); to.MarkDirty(); b.MarkDirty(true); } place.Counted = -99999999; }));
     }
+    /// <summary>Whoever has the lid off throws out what has rotted.</summary>
+    void Turn(Work h) { foreach (var b in h.Boxes.Select(b => world.BlockAccessor.GetBlockEntity(b)).OfType<BlockEntityContainer>()) foreach (var s in b.Inventory) if (Surroundings.Rotten(s)) { world.SpawnItemEntity(s.TakeOutWhole(), entity.Pos.XYZ); s.MarkDirty(); b.MarkDirty(true); } }
     bool Edible(ItemSlot s) => !s.Empty && (FoodIn(s.Itemstack) > 0 && body.Knows(s.Itemstack.Collectible.Code.ToString()) >= 0 || RawIn(s.Itemstack) > 0);
     static ItemSlot? Slot(BlockEntityContainer b, ItemStack s)
     {
@@ -131,7 +133,7 @@ public partial class AiTaskLive
     }
     void PutBy(Work h, float over)
     {
-        OpenDoor(h); foreach (var s in Pack.Where(s => FoodIn(s.Itemstack) + RawIn(s.Itemstack) > 0).OrderByDescending(s => RawIn(s.Itemstack)).ToList()) foreach (var b in h.Boxes.Select(b => world.BlockAccessor.GetBlockEntity(b)).OfType<BlockEntityContainer>())
+        OpenDoor(h); Turn(h); foreach (var s in Pack.Where(s => FoodIn(s.Itemstack) + RawIn(s.Itemstack) > 0).OrderByDescending(s => RawIn(s.Itemstack)).ToList()) foreach (var b in h.Boxes.Select(b => world.BlockAccessor.GetBlockEntity(b)).OfType<BlockEntityContainer>())
         {
             if (s.Empty || over <= 0) break; if (Slot(b, s.Itemstack) is not { } to) continue; float each = Math.Max(1, (FoodIn(s.Itemstack) + RawIn(s.Itemstack)) / s.StackSize); int n = Math.Min(s.StackSize, (int)Math.Ceiling(over / each)); var op = new ItemStackMoveOperation(world, EnumMouseButton.Left, 0, EnumMergePriority.DirectMerge, n); n = s.TryPutInto(to, ref op); over -= n * each; s.MarkDirty(); to.MarkDirty(); b.MarkDirty(true);
         }
@@ -139,7 +141,7 @@ public partial class AiTaskLive
     }
     void FetchFood(Work h)
     {
-        OpenDoor(h); float need = 1000; foreach (var b in h.Boxes.Select(b => world.BlockAccessor.GetBlockEntity(b)).OfType<BlockEntityContainer>()) foreach (var s in b.Inventory.Where(Edible).OrderByDescending(s => FoodIn(s.Itemstack)).ToList())
+        OpenDoor(h); Turn(h); float need = 1000; foreach (var b in h.Boxes.Select(b => world.BlockAccessor.GetBlockEntity(b)).OfType<BlockEntityContainer>()) foreach (var s in b.Inventory.Where(Edible).OrderBy(s => Surroundings.Left(world, s)).ToList())
         {
             if (need <= 0) return; float each = Math.Max(1, (FoodIn(s.Itemstack) + RawIn(s.Itemstack)) / s.StackSize); var got = s.TakeOut(Math.Min(s.StackSize, (int)Math.Ceiling(need / each))); need -= got.StackSize * each; if (!entity.TryGiveItemStack(got) || got.StackSize > 0) { Slot(b, got)?.Itemstack?.SetFrom(got); if (got.StackSize > 0) world.SpawnItemEntity(got, entity.Pos.XYZ); need = 0; } s.MarkDirty(); b.MarkDirty(true);
         }
@@ -166,16 +168,29 @@ public partial class AiTaskLive
 
     // ---- danger
     long judged; bool bold;
-    static float Fierce(Entity e) => (e.GetBehavior<EntityBehaviorHealth>()?.Health ?? 10) / 12f;
     float Mettle => (entity.GetBehavior<EntityBehaviorHealth>()?.Health ?? 10) / 15f * (Spear != null ? 1.6f : .45f);
-    /// <summary>Whether they would stand and fight what is in sight: a matter of how many they are, how well armed and how near home, against how much of it there is.</summary>
+    /// <summary>What somebody does to a beast in a second at arm's length, with the best thing in their pack.</summary>
+    internal float Strikes_ => (Pack.Select(s => s.Itemstack.Collectible.GetAttackPower(s.Itemstack)).DefaultIfEmpty().Max() is var p && p > .8f ? p : .8f) * (.6f + .4f * (1 - (float)Math.Exp(-body.Practice("fighting") / 12))) / 1.5f * Math.Min(1, (entity.GetBehavior<EntityBehaviorHealth>()?.Health ?? 10) / 8);
+    /// <summary>What lands before it has reached them: one throw each.</summary>
+    internal float Volley => (Pack.Select(s => s.Itemstack.Collectible).OfType<Item>().Where(i => Game.Flies(i) != null).Select(Game.Hits).DefaultIfEmpty().Max()) * .6f;
+    /// <summary>The part of their own health a fight with these would cost, by how much there is of each beast, how hard and how often it hits, and how many people are near with what in their hands. Over one and somebody dies.</summary>
+    /// <param name="help">How much of what the others could do comes in time: most of it when the beast is already on them, little when somebody goes and starts it.</param>
+    float Costs(IReadOnlyCollection<Entity> foes, float help = .8f)
+    {
+        if (foes.Count == 0) return 0; float arms = Strikes_, thrown = Volley; int n = 1; foreach (var o in world.GetEntitiesAround(entity.Pos.XYZ, 14, 6, o => o != entity && o.Alive && o.HasBehavior<EntityBehaviorBody>())) if (Live(o) is { } l && !Asleep(o)) { arms += l.Strikes_ * help; thrown += l.Volley * help * help; n++; }
+        // while one is being dealt with the others go on biting
+        float cost = 0, time = 0; foreach (var e in foes.OrderBy(Beasts.Tough)) { float left = Math.Max(0, Beasts.Tough(e) - thrown); thrown = Math.Max(0, thrown - Beasts.Tough(e)); time += left / arms; cost += Beasts.Bite(e) * time; }
+        return cost / Math.Min(n, foes.Count) / Math.Max(1, entity.GetBehavior<EntityBehaviorHealth>()?.Health ?? 10);
+    }
+    static bool Asleep(Entity e) => e.GetBehavior<EntityBehaviorBody>()?.Doing == "sleeping";
+    /// <summary>Whether they would stand and fight what is coming for them. Nearer home there is more to stand for.</summary>
     public bool Bold()
     {
-        long now = world.ElapsedMilliseconds; if (now - judged < 600) return bold; judged = now; var foes = world.GetEntitiesAround(entity.Pos.XYZ, 22, 10, Bites); if (foes.Length == 0) return bold = false; float us = Mettle; if (us < .3f) return bold = false;
-        foreach (var e in world.GetEntitiesAround(entity.Pos.XYZ, 14, 6, e => e != entity && e.Alive && e.HasBehavior<EntityBehaviorBody>())) us += (Live(e)?.Mettle ?? 0) * .8f; if (Place is { } p && p.Centre.DistanceTo(entity.Pos.AsBlockPos) < 40) us *= 1.35f; return bold = us > foes.Sum(Fierce) * 1.8f;
+        long now = world.ElapsedMilliseconds; if (now - judged < 600) return bold; judged = now; var foes = world.GetEntitiesAround(entity.Pos.XYZ, 22, 10, e => Bites(e) && (Beasts.Comes(e) > 0 || Hunts(e))); if (foes.Length == 0 || Mettle < .3f) return bold = false;
+        return bold = Costs(foes) < (Place is { } p && p.Centre.DistanceTo(entity.Pos.AsBlockPos) < 40 ? .6f : .4f);
     }
-    /// <summary>Whether to go after something that turns on whoever wounds it. One spear only makes a boar angry.</summary>
-    bool Dares(Entity e) { if (!Bites(e)) return true; float us = Mettle; foreach (var o in world.GetEntitiesAround(entity.Pos.XYZ, 14, 6, o => o != entity && o.Alive && o.HasBehavior<EntityBehaviorBody>())) us += (Live(o)?.Mettle ?? 0) * .8f; return us > Fierce(e) * 2.2f; }
+    /// <summary>What part of the meat is worth having once the wounds are counted. Whoever hurts one of a herd has the whole herd to deal with, and a wounded animal that can reach them will.</summary>
+    float Pays(Entity e) { var herd = world.GetEntitiesAround(e.Pos.XYZ, 24, 10, o => o.Alive && Beasts.Turns(o) && (o == e || e is EntityAgent { HerdId: > 0 } a && o is EntityAgent b && b.HerdId == a.HerdId)); return Math.Max(0, 1 - 6 * Costs(herd, .3f)); }
     const string Refuge_ = "running for the fire"; long fled; Vec3d? refuge;
     /// <summary>With a beast after them that they can't face, the nearest fire that is burning, unless the beast stands between. No beast likes to come in to one.</summary>
     public Vec3d? Refuge()
@@ -191,11 +206,11 @@ public partial class AiTaskLive
     {
         if (dangers.Length == 0 || !Bold()) return; var foe = dangers.Where(e => !(missed.TryGetValue(e.EntityId, out long wait) && wait > world.ElapsedMilliseconds)).MinBy(e => e.Pos.DistanceTo(here)); if (foe == null) return; float far = (float)foe.Pos.DistanceTo(here); bool spears = Pack.Where(s => s.Itemstack.Collectible is Item i && Game.Flies(i) != null).Sum(s => s.StackSize) > 1; if (far > 24 || foe.FeetInLiquid) return;
         // a wild animal that is minding its own business is left to
-        if (far > 9 && !foe.Code.Path.StartsWith("drifter") && !Hunts(foe)) return; if (Place is { } p && p.Alarm < world.ElapsedMilliseconds - 5000) p.Alarm = world.ElapsedMilliseconds;
+        if (Game.Of(foe) != null && !Hunts(foe)) return; if (Place is { } p && p.Alarm < world.ElapsedMilliseconds - 5000) p.Alarm = world.ElapsedMilliseconds;
         Offer(ref best, new("fighting", 60, foe.Pos.XYZ, spears && far > 5 ? 9 : 2.3f + foe.CollisionBox.XSize / 2, .7f, spears && far > 5 ? "throw" : "hit", () => { float hp = foe.GetBehavior<EntityBehaviorHealth>()?.Health ?? 0; if (foe.EntityId != facing || hp < hurt) { facing = foe.EntityId; hurt = hp; blows = 0; } else if (++blows > 12) { missed[facing] = world.ElapsedMilliseconds + 240000; blows = 0; } /* what cannot be got at is let be */ if (spears && foe.Pos.DistanceTo(entity.Pos.XYZ) > 4) Throw(foe); else Strike(foe); }) { Prey = foe });
     }
     long facing; float hurt; int blows;
-    static bool Hunts(Entity e) => e.GetBehavior<EntityBehaviorTaskAI>()?.TaskManager.ActiveTasksBySlot.Any(t => t is AiTaskSeekEntity or AiTaskMeleeAttack or AiTaskThrowAtEntity) == true;
+    internal static bool Hunts(Entity e) => e.GetBehavior<EntityBehaviorTaskAI>()?.TaskManager.ActiveTasksBySlot.Any(t => t is AiTaskSeekEntity or AiTaskMeleeAttack or AiTaskThrowAtEntity) == true;
     void Strike(Entity foe)
     {
         if (!foe.Alive || foe.Pos.DistanceTo(entity.Pos.XYZ) > 3.4) return; var arm = Pack.Where(s => s.Itemstack.Collectible.Tool is EnumTool.Spear or EnumTool.Axe or EnumTool.Knife || s.Itemstack.Collectible is Item i && Game.Flies(i) != null).MaxBy(s => s.Itemstack.Collectible.GetAttackPower(s.Itemstack)); float hit = arm?.Itemstack.Collectible.GetAttackPower(arm.Itemstack) ?? .8f, hand = body.Practice("fighting"); body.Practise("fighting", .5f); world.PlaySoundAt(new AssetLocation("game:sounds/player/strike"), entity, null, true, 16); if (world.Rand.NextDouble() > 1 - .4 * Math.Exp(-hand / 12)) return;

@@ -37,6 +37,9 @@ public class Surroundings(ICoreServerAPI api, Tools tools, Fields fields)
     public static float Eaten(CollectibleObject c) => c.NutritionProps is { Satiety: > 0, FoodCategory: not EnumFoodCategory.NoNutrition } n ? n.Satiety : Cooked(c)?.satiety * .8f ?? 0;
     /// <summary>How many hours it keeps.</summary>
     public static float Lasts(CollectibleObject c) => c.TransitionableProps?.Where(t => t.Type == EnumTransitionType.Perish).Select(t => t.FreshHours.avg).DefaultIfEmpty(9999).Min() ?? 9999;
+    /// <summary>How many hours this very one has left before most of it is lost.</summary>
+    public static float Left(IWorldAccessor w, ItemSlot s) => s.Itemstack?.Collectible.UpdateAndGetTransitionState(w, s, EnumTransitionType.Perish) is { } t ? t.FreshHoursLeft + t.TransitionHours * .5f * (1 - t.TransitionLevel) : 9999;
+    public static bool Rotten(ItemSlot s) => s.Itemstack?.Collectible.Code.Path == "rot";
     /// <summary>A bed of reeds cut above the root can be cut again within the week, for years. Seven cuttings on, the root would have been a poor meal to swap for them, so nobody who knows reeds digs them up.</summary>
     static bool Bed(Block b) => b is BlockReeds;
     static Block? Stub(IWorldAccessor w, Block b) => b is BlockReeds && b.Variant["state"] == "normal" ? w.GetBlock(b.CodeWithVariants(["habitat", "state"], ["land", "harvested"])) : null;

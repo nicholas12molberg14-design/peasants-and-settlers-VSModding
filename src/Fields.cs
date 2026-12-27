@@ -12,7 +12,11 @@ using Vintagestory.GameContent;
 namespace Hearthfolk;
 
 /// <summary>Something that can be put in the ground: what it becomes, what one harvest feeds, how many days until the first and between the rest (0 = only one), and what it can't stand.</summary>
-public record Plant(Block Sets, float Food, float Days, float Again, bool Tilled, float Cold, float Heat, EnumSoilNutrient Eats, float Takes);
+public record Plant(Block Sets, float Food, float Days, float Again, bool Tilled, float Cold, float Heat, EnumSoilNutrient Eats, float Takes)
+{
+    /// <summary>How many days what comes off it stays good.</summary>
+    public float Keeps { get; init; } = 9;
+}
 /// <summary>A spot for a plant: how wet the ground stays and how much it has left of each thing plants eat.</summary>
 public record Plot(BlockPos Pos, bool Tilled, float Moist, float[] Left);
 
@@ -34,7 +38,7 @@ public class Fields(ICoreServerAPI api)
             if (b is BlockCrop crop && Ripe(crop) && api.World.GetBlock(b.CodeWithVariant("stage", "1")) is { CropProps: { } props } young)
             {
                 float food = Feeds(b.Drops); if (food <= 0) continue; float days = props.TotalGrowthDays > 0 ? props.TotalGrowthDays / 12 * month : props.TotalGrowthMonths * month;
-                var plant = new Plant(young, food, days, 0, true, props.ColdDamageBelow, props.HeatDamageAbove, props.RequiredNutrient, props.NutrientConsumption);
+                var plant = new Plant(young, food, days, 0, true, props.ColdDamageBelow, props.HeatDamageAbove, props.RequiredNutrient, props.NutrientConsumption) { Keeps = b.Drops.Select(d => d.ResolvedItemstack?.Collectible).Where(c => c != null && Surroundings.Eaten(c) > 0).Select(c => Surroundings.Lasts(c!) / 24).DefaultIfEmpty(9).Max() };
                 // seed is seed, and so is the grain itself: whoever has some can eat it now or put it in the ground
                 foreach (var d in b.Drops) if (d.ResolvedItemstack?.Collectible is { } c && (c is ItemPlantableSeed || c.NutritionProps?.FoodCategory == EnumFoodCategory.Grain)) found.TryAdd(c, plant);
             }
@@ -51,7 +55,7 @@ public class Fields(ICoreServerAPI api)
     public static bool Ripe(Block b) => b is BlockCrop c && c.CropProps != null && c.CurrentCropStage >= c.CropProps.GrowthStages;
 
     /// <summary>How much less a meal is worth for being so many days off.</summary>
-    static float Later(float days) => (float)Math.Exp(-days / 45);
+    public static float Later(float days) => (float)Math.Exp(-days / 45);
     readonly Dictionary<(Block, int, int, int), (float v, double until)> weather = [];
     /// <summary>All the meals this plant would give from now on, in food as good as in the hand. Nothing, if the cold or the heat would get it first.</summary>
     public float Yields(Plant p, BlockPos at, float moist, float left)
@@ -115,6 +119,24 @@ public class Fields(ICoreServerAPI api)
     {
         float? days = null; foreach (var (p, b) in Growing) if (b is BlockCrop { CropProps: { } c } crop && p.DistanceTo(at) < range && All.Values.FirstOrDefault(k => k.Sets is BlockCrop s && s.Variant["type"] == b.Variant["type"]) is { } plant) days = Math.Min(days ?? 999, plant.Days * (1 - crop.CurrentCropStage / (float)c.GrowthStages)); return days;
     }
+    readonly Dictionary<(int, int), (float[] warm, double until)> years = [];
+    /// <summary>How warm each day from now on will be, for a year and a half. People who have farmed all their lives know about what to expect.</summary>
+    float[] Year(BlockPos at)
+    {
+        var k = (at.X >> 7, at.Z >> 7); if (years.TryGetValue(k, out var y) && y.until > Cal.TotalDays) return y.warm; var warm = new float[(int)(Cal.DaysPerYear * 1.5f)];
+        for (int d = 0; d < warm.Length; d++) { if (d % 2 == 1) { warm[d] = warm[d - 1]; continue; } for (int t = 0; t < 4; t++) warm[d] += (Ba.GetClimateAt(at, EnumGetClimateMode.ForSuppliedDate_TemperatureOnly, Math.Floor(Cal.TotalDays) + d + t / 4.0)?.Temperature ?? 10) / 4; }
+        years[k] = (warm, Cal.TotalDays + 2); return warm;
+    }
+    /// <summary>The next stretch, in days from now, in which the ground gives nothing: when it starts and how long it goes on. None where it never gets that cold.</summary>
+    public (float starts, float lasts) Winter(BlockPos at)
+    {
+        var warm = Year(at); int starts = -1; for (int d = 0; d < warm.Length; d++) if (warm[d] < 2) { if (starts < 0) starts = d; } else if (starts >= 0) { if (d - starts > 4) return (starts, d - starts); starts = -1; /* a cold snap is no winter */ }
+        return starts < 0 ? (999, 0) : (starts, warm.Length - starts);
+    }
+    /// <summary>How many days something put in store on that day stays good, if it would keep this long in a warm hand. The game slows rot down in the cold, by this rule.</summary>
+    public float Stays(BlockPos at, float from, float keeps) { var warm = Year(at); int d = (int)from; for (; d < warm.Length && keeps > 0; d++) keeps -= Math.Clamp((float)Math.Pow(3, warm[d] / 19 - 1.2) - .1f, .1f, 2.4f); return d - (int)from; }
+    /// <summary>What is in the ground round a place: how much food, in how many days, and how long it keeps once it is in.</summary>
+    public IEnumerable<(float food, float days, float keeps)> Coming(BlockPos at, int range) => Growing.Where(g => g.block is BlockCrop { CropProps: not null } && g.pos.DistanceTo(at) < range).GroupBy(g => g.block).Select(g => (g, plant: All.Values.FirstOrDefault(k => k.Sets is BlockCrop s && s.Variant["type"] == g.Key.Variant["type"]))).Where(x => x.plant != null).Select(x => (x.g.Count() * x.plant!.Food, x.plant.Days * (1 - ((BlockCrop)x.g.Key).CurrentCropStage / (float)((BlockCrop)x.g.Key).CropProps.GrowthStages), x.plant.Keeps));
     public bool Still(Plot p) => Fit(p.Pos.DownCopy(), out _, out _);
 
     // ---- working it

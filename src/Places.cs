@@ -18,6 +18,10 @@ public class Place(BlockPos centre)
     public List<EntityBehaviorBody> People = []; public readonly Dictionary<string, BlockPos> Own = []; public string Said = "";
     public IEnumerable<Building> Houses => Works.OfType<Building>(); public IEnumerable<Work> Stores => Works.Where(h => h.Boxes.Count > 0 && h.Cells.Any(c => c.Job == Job.Put && c.Done && h.Boxes.Contains(c.Pos))); public Pit? Pit => Works.OfType<Pit>().FirstOrDefault(p => p.Finished || p.Ever); public Smithy? Smithy => Works.OfType<Smithy>().FirstOrDefault(); public Ring? Wall => Works.OfType<Ring>().FirstOrDefault();
     /// <summary>How many days what they have between them would feed them all, and how far that falls short of what lets anyone sleep easy. People who can count see hunger coming, and put the wall off for it while they are still fed.</summary>
+    /// <summary>What each day ahead still lacks, after what is in store and in the ground has been eaten while it was good.</summary>
+    public float[] Ahead = [];
+    /// <summary>What one more plant is worth, ripe in so many days and good for so many after, against one eaten the day it is ripe. When all the days it could feed somebody are fed already, it would rot.</summary>
+    public float Hungry(float ripe, float keeps) { if (Ahead.Length == 0 || ripe >= Ahead.Length) return 1; for (int d = (int)ripe; d < Ahead.Length && d <= ripe + keeps; d++) if (Ahead[d] > .3f) return Fields.Later(Math.Max(0, d - ripe)); return .1f; }
     public float Days = 9, Ease = 12; public float Short => GameMath.Clamp(1 - Days / Ease, 0, 1);
     /// <summary>Wild food anybody has seen, by the patch of ground it is on: the middle of it, and what a day's picking there would come to.</summary>
     public readonly Dictionary<(int, int), (BlockPos at, float food)> Larder = [];
@@ -64,12 +68,15 @@ public class Places(ICoreServerAPI api, HearthfolkSystem sys)
     void Count(Place p)
     {
         if (Yard.Now - p.Counted < 15000) return; p.Counted = Yard.Now; float food = 0, room = 0; Array.Clear(p.Stuff); foreach (var b in Boxes(p)) foreach (var s in b.Inventory) if (s.Empty) room += 32 * 90; else if (Goods.Of(s.Itemstack.Collectible) is >= 0 and var good) p.Stuff[good] += s.StackSize; else food += Surroundings.Eaten(s.Itemstack.Collectible) * s.StackSize; p.Stock = food; p.Holds = food + room;
-        if (p.People.Count == 0) return; foreach (var b in p.People) { if (b.entity.GetBehavior<EntityBehaviorHunger>() is { } h) food += h.Saturation; food += b.entity.GetBehavior<EntityBehaviorVillagerInv>()?.Inventory.Where(s => !s.Empty).Sum(s => Surroundings.Eaten(s.Itemstack.Collectible) * s.StackSize) ?? 0; } p.Days = food / (p.People.Count * EntityBehaviorBody.Daily);
+        if (p.People.Count == 0) return; float daily = p.People.Count * EntityBehaviorBody.Daily; var have = Boxes(p).SelectMany(b => b.Inventory).Concat(p.People.SelectMany(b => b.entity.GetBehavior<EntityBehaviorVillagerInv>()?.Inventory ?? Enumerable.Empty<ItemSlot>())).Where(s => !s.Empty && Surroundings.Eaten(s.Itemstack.Collectible) > 0).Select(s => (food: Surroundings.Eaten(s.Itemstack.Collectible) * s.StackSize, keeps: s.Inventory is InventoryBase { ClassName: "villagerinv" } ? Surroundings.Left(api.World, s) / 24 : sys.Fields.Stays(p.Centre, 0, Surroundings.Left(api.World, s) / 24))).Append((food: p.People.Sum(b => b.entity.GetBehavior<EntityBehaviorHunger>()?.Saturation ?? 0), keeps: 9f)).ToList();
+        // food feeds the days it is still good for, and what goes off first is eaten first
+        var ahead = Enumerable.Repeat(1f, (int)Cal.DaysPerYear).ToArray(); float Pour(float food, float from, float keeps) { float got = 0, left = food / daily; for (int d = (int)from; d < ahead.Length && d <= from + keeps && left > 0; d++) { float take = Math.Min(left, ahead[d]); ahead[d] -= take; left -= take; got += take; } return got; }
+        p.Days = 0; foreach (var s in have.OrderBy(s => s.keeps)) p.Days += Pour(s.food, 0, s.keeps); foreach (var (f, days, keeps) in sys.Fields.Coming(p.Centre, Span).OrderBy(c => c.days + c.keeps).ToList()) Pour(f * .8f /* some always fails */, days, sys.Fields.Stays(p.Centre, days, keeps)); p.Ahead = ahead;
         // what has to last is the time until the ground gives something back: with nothing sown that is a whole growing season away, and a first harvest can be late or thin
-        p.Ease = GameMath.Clamp((sys.Fields.Soonest(p.Centre, Span) ?? 9) * 1.5f + 3, 5, 15);
+        var (starts, lasts) = sys.Fields.Winter(p.Centre); p.Ease = GameMath.Clamp((sys.Fields.Soonest(p.Centre, Span) ?? (starts < 9 ? starts + lasts + 9 : 9)) * 1.5f + 3, 5, 60);
     }
     /// <summary>What they would like to have in the store: enough to last the rest of the cold, or until the next harvest.</summary>
-    public float Wish(Place p) { double y = Cal.DayOfYear / (double)Cal.DaysPerYear; float days = (float)Cal.DaysPerYear * (y is > .4 and < .92 ? .3f : .12f); return Math.Max(3, p.People.Count) * EntityBehaviorBody.Daily * days; }
+    public float Wish(Place p) { var (starts, lasts) = sys.Fields.Winter(p.Centre); float days = starts < Cal.DaysPerYear * .4f ? Math.Max(13, lasts + 9 /* and until the first harvest after it */) : 13; return Math.Max(3, p.People.Count) * EntityBehaviorBody.Daily * days; }
 
     // ---- coming together
     /// <summary>Whether tonight is an evening for it.</summary>
