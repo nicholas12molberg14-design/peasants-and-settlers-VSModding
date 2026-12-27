@@ -231,8 +231,8 @@ public partial class AiTaskLive
     {
         if (Place is not { } p || !e.Alive || e.Pos.DistanceTo(p.Centre.ToVec3d()) > 32 || Mettle < .3f || AiTaskLive.Dread(entity) < 1) return false; long now = world.ElapsedMilliseconds; if (p.Quarry.id == e.EntityId && p.Quarry.until > now) return true;
         if (now - roused < 3000 || Beasts.Comes(e) <= 0 || e.Pos.DistanceTo(entity.Pos) > 20 || Volley <= 0 || world.BlockAccessor.GetLightLevel(entity.Pos.AsBlockPos, EnumLightLevelType.MaxTimeOfDayLight) < 12) return false; roused = now;
-        var herd = world.GetEntitiesAround(e.Pos.XYZ, 12, 6, o => o == e || Bites(o) && Beasts.Comes(o) > 0); int armed = world.GetEntitiesAround(entity.Pos.XYZ, 14, 6, o => o != entity && o.Alive && !Asleep(o) && Live(o)?.Volley > 0).Length; if (armed < 2 || Costs(herd) > .25f) return false;
-        p.Quarry = (e.EntityId, now + 90000); Ends["called out against " + e.Code.Path] = Ends.GetValueOrDefault("called out against " + e.Code.Path) + 1; return true;
+        var herd = world.GetEntitiesAround(e.Pos.XYZ, 12, 6, o => o == e || Bites(o) && Beasts.Comes(o) > 0); int armed = world.GetEntitiesAround(entity.Pos.XYZ, 14, 6, o => o != entity && o.Alive && !Asleep(o) && Live(o)?.Volley > 0).Length; if (armed < 3 || Costs(herd) > .15f || p.Beaten.TryGetValue(e.EntityId, out double again) && again > world.Calendar.TotalHours) return false;
+        p.Beaten[e.EntityId] = world.Calendar.TotalHours + 30; /* if they come home without it, once was enough for a while */ p.Quarry = (e.EntityId, now + 90000); Ends["called out against " + e.Code.Path] = Ends.GetValueOrDefault("called out against " + e.Code.Path) + 1; return true;
     }
     long roused = -9999; long facing; float hurt; int blows;
     internal static bool Hunts(Entity e) => e.GetBehavior<EntityBehaviorTaskAI>()?.TaskManager.ActiveTasksBySlot.Any(t => t is AiTaskSeekEntity or AiTaskMeleeAttack or AiTaskThrowAtEntity) == true;

@@ -89,9 +89,9 @@ public class Footing(ICoreAPI api)
     /// <summary>Out of the water by the hands, where the bank is too high to step up: the nearest dry spot no more than two blocks above them.</summary>
     public BlockPos? Ashore(Vec3d at, int dim)
     {
-        var me = new BlockPos((int)Math.Floor(at.X), (int)Math.Floor(at.Y + .05), (int)Math.Floor(at.Z), dim); BlockPos? best = null; double bd = 1e9; for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++) for (int y = 0; y <= 3; y++)
+        var me = new BlockPos((int)Math.Floor(at.X), (int)Math.Floor(at.Y + .05), (int)Math.Floor(at.Z), dim); BlockPos? best = null; double bd = 1e9; for (int x = -4; x <= 4; x++) for (int z = -4; z <= 4; z++) for (int y = 0; y <= 4; y++)
         {
-            var q = me.AddCopy(x, y, z); if (!Room(q) || Ba.GetBlock(q.DownCopy(), BlockLayersAccess.Fluid).IsLiquid()) continue; double d = x * x + z * z + .5 * y * y; if (d >= bd) continue; bool wall = false; for (int k = 0; k <= y && !wall; k++) wall = !Open(me.UpCopy(k + 1)); /* nothing overhead */ if (wall) continue; bd = d; best = q;
+            var q = me.AddCopy(x, y, z); if (!Room(q) || Ba.GetBlock(q.DownCopy(), BlockLayersAccess.Fluid).IsLiquid()) continue; double d = x * x + z * z + .5 * y * y; if (d >= bd) continue; bool wall = false; for (int k = 0; k <= y && !wall; k++) wall = Boxed(Ba.GetBlock(me.UpCopy(k + 1)).GetCollisionBoxes(Ba, me.UpCopy(k + 1)), .2f); /* nothing overhead but water */ if (wall) continue; bd = d; best = q;
         }
         return best;
     }

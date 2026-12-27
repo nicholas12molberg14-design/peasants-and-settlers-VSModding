@@ -32,7 +32,8 @@ public class Place(BlockPos centre)
     /// <summary>Where each fierce beast was last seen, how far it charges, and the hour that stops being news. Whoever meets one tells the rest.</summary>
     public readonly Dictionary<long, (Vec3d at, float comes, double until)> Lairs = [];
     /// <summary>The beast they have all gone out against, and until when.</summary>
-    public (long id, long until) Quarry;
+    public (long id, long until) Quarry; /// <summary>The beasts they have gone out against and not brought down, and the hour that is forgotten.</summary>
+    public readonly Dictionary<long, double> Beaten = [];
     public void See(Surroundings around, Vec3d at, int dim) { Been.Add(((int)at.X >> 5, (int)at.Z >> 5)); var (lodes, grit) = around.Ground(at, 34, dim); foreach (var (k, spot, food) in around.Forage(at, 34, dim)) if (spot != null && food > 120) Larder[k] = (spot, food); else Larder.Remove(k); foreach (var (p, g) in lodes) if (Lodes.Count < 1800) Lodes.TryAdd(p, g); foreach (var p in grit) if (Grit.Count < 400) Grit.Add(p); }
     long rocky = -99999999; public void Rock() => rocky = Environment.TickCount64; /// <summary>Whether anybody has lately come up against rock without the means to break it.</summary>
     public bool Rocky => Environment.TickCount64 - rocky < 120000;
