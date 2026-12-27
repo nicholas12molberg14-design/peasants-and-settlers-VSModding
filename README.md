@@ -16,7 +16,11 @@ They eat what the land has. Berries and mushrooms come first, wild crops are any
 
 How much of the day goes on food follows from how long the food would last. They set the days of food between them against the days until the first of their crops can be eaten, and the shorter they are the more a mushroom is worth and the less a wall is. Where anybody saw something to eat is remembered by all of them, so somebody in need of a load walks to the best of it and does not wander. What spoils first is eaten first.
 
-Boars they leave alone. One charges at seven blocks and outruns people, so they turn away at thirteen, never get used to one that hangs about, and go after it only when there are two or more of them with spears. Work near a dangerous animal is worth less to them, and somebody practised in the woods is noticed later and sees further.
+Wildlife wants to live, and early on most of it wins. There is no list of dangerous animals in the code: each one is asked how far it charges at people as it feels just now (angry, fed, tame), how hard and how often it hits and how much it can take. People keep out of its reach with a few blocks to spare, and further when practice in the woods lets them see further. Nobody goes near a wild animal to start a fight unless the wounds would be light, counting the whole herd that turns with it, which with flint in hand is seldom. A herd of four grown animals or fewer is left to breed, and only the starving break that. Fields are what feeds a village.
+
+Food goes off in their packs by the game's own clock, and slower in a cold store. The days of food they count on leave out what will have rotted by then. Stores are planned for the winter this climate brings, and nobody sows what would rot before there is a day it could feed.
+
+Before the first fire a group looks over the ground within about a hundred blocks: soil for a field that feeds them all, then the daily walk to water, wood, reeds, stone and clay, level ground and wild food, less whatever charges at people and lives there already.
 
 Reeds they cut and leave standing. A knife takes the tops and the stub grows them again in about a week, where digging for the root would end the bed. The tops become baskets, at the game's own price: ten for one to carry, which holds three more bundles, and twenty-four for one that stands by the fire. A row of those is the first store a settlement has. It is begun as soon as anybody knows where reeds grow, and sticks, logs, stone and straw go into it when hands are full and come out again to build with.
 
@@ -44,7 +48,9 @@ Nobody follows a schedule. Whenever someone is free they compare everything in r
 | `src/Hood.cs` | The shape of a shelter, from the people, the wind and the wet |
 | `src/Tools.cs` | Which tools can be made from a stone and a stick |
 | `src/Footing.cs` | Where people can get to and back from, and the way out for those who are shut in |
-| `src/AiTaskWary.cs` | Running from what bites, unless a fire is burning close by |
+| `src/AiTaskWary.cs` | Running from what would come at them, unless a fire is burning close by |
+| `src/Beasts.cs` | What there is to fear from an animal, read off the animal |
+| `src/Settling.cs` | Where a group that comes to stay puts its first fire |
 | `src/Fields.cs` | What can be planted, what it would give, and where it would do best |
 | `src/Places.cs` | Where people have settled, what they decide together, newcomers and worn paths |
 | `src/Works.cs` | What is being built and what is still to do: houses, the wall, the stone pit |
