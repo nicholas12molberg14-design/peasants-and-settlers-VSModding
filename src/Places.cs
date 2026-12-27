@@ -83,7 +83,7 @@ public class Places(ICoreServerAPI api, HearthfolkSystem sys)
         float carried = p.People.Sum(b => b.entity.GetBehavior<EntityBehaviorVillagerInv>()?.Inventory.Where(s => !s.Empty).Sum(s => Surroundings.Eaten(s.Itemstack.Collectible) * s.StackSize) ?? 0), threat = p.Threat(now), room = p.Holds - p.Stock + stores.Where(s => !s.Finished).Sum(s => s.Boxes.Count * 40000f), most = p.Stock + grown + carried;
         bool pit = p.Works.Any(w => w is Pit), wall = p.Wall != null; var ideas = new List<(string what, float good, float hours, System.Func<string?> plan)>();
         float Of(System.Func<EntityBehaviorBody, float> f) => voices.Count == 0 ? 0 : voices.Average(f);
-        float turn = Turning(p), cold = Of(b => (p.Own.ContainsKey(b.Person) ? .2f : 1) * GameMath.Clamp((21 - b.Night + turn) / 9, .25f, 1.6f)); if (beds < n) ideas.Add(("a hut", cold * Math.Min(1, (n - beds) / 4f + .4f), 30, () => House(p, "hut", 5, GameMath.Clamp(2 + (n - beds + 1) / 2, 4, 5), 2, 0)));
+        float turn = Turning(p), cold = Of(b => (p.Own.ContainsKey(b.Person) ? .2f : 1) * GameMath.Clamp((21 - b.Night + turn) / 9, .25f, 1.6f)); if (beds < n) ideas.Add(("a hut", cold * Math.Min(1, (n - beds) / 4f + .4f), 30, () => Home(p, cold)));
         if (most > 0 && room < grown + carried) { bool silo = grain > .55f * grown && stores.Count > 0; ideas.Add((silo ? "a silo" : "a granary", Of(b => .35f + 1.4f * b.Lean) * Math.Min(1.5f, most / (n * 1.6f * EntityBehaviorBody.Daily)), 22, () => silo ? House(p, "silo", 3, 3, 3, 3) : House(p, "granary", 5, 4, 2, GameMath.Clamp(n / 2, 3, 6)))); }
         float walls = Of(b => b.Fear * 1.3f + Math.Min(.6f, threat * .06f)); if (!wall && pit && p.Pit != null) ideas.Add(("a wall", walls + .1f, 60, () => Round(p)));
         if (p.Smithy == null && sys.Metal.Known && p.Lodes.ContainsValue(Goods.Clay) && (p.Grit.Count > 0 || p.Lodes.ContainsValue(Goods.Ore))) ideas.Add(("a smithy", .7f * walls + (beds >= n ? .4f : .1f), 16, () => Works_(p)));
@@ -115,22 +115,53 @@ public class Places(ICoreServerAPI api, HearthfolkSystem sys)
     public string? Raise(BlockPos near, string what)
     {
         var p = At(near); if (p == null) All.Add(p = new Place(near.Copy()) { Meet = Cal.TotalDays, Came = Cal.TotalDays }); int n = Math.Max(5, p.People.Count);
-        if (what == "wall" && !p.Works.Any(w => w is Pit)) return "A wall takes more stone than lies about: raise a pit first."; var spec = what switch { "hut" => House(p, "hut", 5, 5, 2, 0), "granary" => House(p, "granary", 5, 4, 2, 6), "silo" => House(p, "silo", 3, 3, 3, 3), "hall" => House(p, "hall", 7, 11, 3, 0), "pit" => Dig(p), "smithy" => Works_(p), "wall" => Round(p), _ => null };
+        if (what == "wall" && !p.Works.Any(w => w is Pit)) return "A wall takes more stone than lies about: raise a pit first."; var spec = what switch { "hut" => Home(p, .5f), "granary" => House(p, "granary", 5, 4, 2, 6), "silo" => House(p, "silo", 3, 3, 3, 3), "hall" => House(p, "hall", 7, 11, 3, 0), "pit" => Dig(p), "smithy" => Works_(p), "wall" => Round(p), _ => null };
         if (spec == null) return "There is no room for that here."; var made = Make(spec); p.Works.Add(made); for (int i = 0; i < 4000 && !made.Finished; i++) { var ready = made.Ready(40).ToList(); if (ready.Count == 0) break; foreach (var c in ready) made.Do(c, null); made.Again(); } return null;
     }
     public string Tell(BlockPos near) => At(near) is not { } p ? "Nobody has settled here." : $"{p.People.Count} people. In the stores {p.Stock:0} of {p.Holds:0}. Hunger {100 * p.People.Select(b => b.Lean).DefaultIfEmpty().Average():0}%, fear {100 * p.People.Select(b => b.Fear).DefaultIfEmpty().Average():0}%, trouble lately {p.Threat(Cal.TotalDays):0.0}. " + (p.Works.Count == 0 ? "Nothing built yet." : string.Join(", ", p.Works.Select(w => w.Finished ? w.Name : $"{w.Name} {100 * w.Progress.done / Math.Max(1, w.Progress.all)}% up"))) + (p.Said.Length > 0 ? $". Last settled on {p.Said}." : ".");
     public Work Make(string spec) => spec.Split(' ')[0] switch { "wall" => new Ring(Yard, spec), "pit" => new Pit(Yard, spec), "smithy" => new Smithy(Yard, spec), _ => new Building(Yard, spec) };
 
     // ---- where to put it
-    public string? House(Place p, string use, int w, int d, int h, int boxes)
+    static readonly (int x, int z)[] Ways = [(0, -1), (1, 0), (0, 1), (-1, 0)];
+    /// <summary>
+    /// A home for whoever of them is worst off for one. How many they are sets how long it is and whether it gets another room. What they do for a living sets what is built on along the side, once nobody is freezing.
+    /// The walls are whatever is cheapest for these hands on this ground for what it keeps out. The wind and the rain set the roof, the door and the foot of the walls.
+    /// </summary>
+    public string? Home(Place p, float cold)
     {
+        // small households share, so that one roof does for them all
+        var homeless = p.People.Where(b => !p.Own.ContainsKey(b.Person)).GroupBy(b => b.Kin).OrderByDescending(g => g.Average(b => 21 - b.Night) + g.Count()).ToList(); var mine = homeless.FirstOrDefault()?.ToList() ?? []; int bedless = homeless.Sum(g => g.Count()); foreach (var g in homeless.Skip(1)) if (mine.Count + g.Count() <= (cold > 1 ? 6 : 4)) mine.AddRange(g);
+        return Home(p, cold > 1 && bedless > mine.Count, Math.Max(2, mine.Count), mine.GroupBy(b => b.Trade).OrderByDescending(g => g.Count()).Select(g => g.Key).ToArray(), mine.Select(b => (b.Practice("building"), b.Practice("masonry"), b.Practice(Woodcraft.Craft))).ToList(), mine.Count == 0 ? "-" : string.Join(",", mine.Select(b => b.Kin).Distinct()));
+    }
+    public string? Home(Place p, bool haste, int heads, string[] trades, List<(float build, float stone, float wood)> hands, string whose, Weathered? there = null, bool? quarried = null)
+    {
+        float wet = there?.Wet ?? p.People.Select(b => b.Lately.Wet).DefaultIfEmpty(.3f).Average(), chill = Math.Clamp((14 - (Yard.Ba.GetClimateAt(p.Centre, EnumGetClimateMode.WorldGenValues)?.Temperature ?? 10)) / 14, 0, 1); var wind = there is { } t_ ? (x: t_.WindX, z: t_.WindZ) : Wind(p); float blow = (float)Math.Sqrt(wind.x * wind.x + wind.z * wind.z);
+        // what a cell of wall takes in stuff and time, against how much weather it keeps out
+        float Hand(System.Func<(float build, float stone, float wood), float> f) => 1.45f - .8f * (1 - (float)Math.Exp(-hands.Select(f).DefaultIfEmpty(5).Max() / 25)); int trees = 0, loose = 0; foreach (var t in sys.Around.Things(p.Centre.ToVec3d(), 40, p.Centre.dimension)) { var b = Yard.Ba.GetBlock(t); if (b is BlockLog) trees++; else if (b.Code.Path.StartsWith("loose")) loose++; }
+        float each = quarried ?? p.Pit != null && p.Picks > 0 ? 2 : 3 + 900f / (1 + loose), clay = (12 + 14 * Hand(h => h.build)) / (1 - .4f * wet), stone = (6 * each + 14 * Hand(h => h.stone)) / 1.35f, logs = (2 * (5 + 160f / (4 + trees)) * Hand(h => h.wood) + 10 * Hand(h => h.build)) / (1.1f + .35f * chill);
+        var walls = stone < clay && stone < logs ? Walls.Stone : logs < clay ? Walls.Logs : Walls.Daub;
+        // four to a bay of floor, and a big family gets a room to itself at the side
+        var side = haste ? Side.None : heads > 6 ? Side.Room : trades.Contains("farmer") || trades.Contains("shepherd") ? Side.Store : trades.Any(t => t is "smith" or "carpenter" or "woodcutter" or "mason") ? Side.Shed : Side.None; if (!haste && trades.FirstOrDefault() is "smith" or "carpenter" or "woodcutter" or "mason" && side == Side.Store) side = Side.Shed; int deep = Math.Clamp(2 + (Math.Min(heads, side == Side.Room ? heads - 3 : heads) + 1) / 2, 4, 6);
+        string daub = p.Lodes.Where(l => l.Value == Goods.Clay).OrderBy(l => l.Key.DistanceTo(p.Centre)).Select(l => Yard.Ba.GetBlock(l.Key).Variant["type"]).FirstOrDefault() switch { "red" => "orange", "blue" => "ash", "fire" => "tan", _ => Yard.Ba.GetBlock(p.Centre.DownCopy()).Code.Path.Contains("high") ? "brown" : "brownlight" };
+        return House(p, "hut", 5, deep, side == Side.None ? 2 : 3, 0, new(walls, side, false, blow > .35f, !haste && chill < .75f, hands.Any(h => h.build > 25), walls == Walls.Daub && (wet > .22f || hands.Any(h => h.stone > 25)), daub, whose));
+    }
+    /// <summary>Which way the wind has blown on them of late, and how hard.</summary>
+    static (float x, float z) Wind(Place p) => (p.People.Select(b => b.Lately.WindX).DefaultIfEmpty().Average(), p.People.Select(b => b.Lately.WindZ).DefaultIfEmpty().Average());
+    public string? House(Place p, string use, int w, int d, int h, int boxes, Traits? look = null)
+    {
+        int bay = look is { Side: not Side.None } ? 2 : 0; w += bay; var wind = Wind(p);
         var c = p.Centre; bool rockUp = p.Pit != null; string rock = p.Pit?.Rock ?? Rocks(p) ?? "granite"; float wet = p.People.Select(b => b.Lately.Wet).DefaultIfEmpty(.3f).Average(); (float score, BlockPos at, int turn)? best = null; No.Clear(); walks = sys.Footing.Ground(c.AddCopy(1, 0, 0), 48);
         for (int i = 0; i < 260; i++)
         {
-            double a = Rand.NextDouble() * 6.283, r = 9 + Rand.NextDouble() * (10 + 5 * Math.Sqrt(p.Works.Count) + i / 12f); int turn = Facing(-Math.Cos(a), -Math.Sin(a)); bool side = (turn & 1) == 1; int fw = side ? d : w, fd = side ? w : d; int x0 = c.X + (int)(Math.Cos(a) * r) - fw / 2, z0 = c.Z + (int)(Math.Sin(a) * r) - fd / 2;
+            double a = Rand.NextDouble() * 6.283, r = 9 + Rand.NextDouble() * (10 + 5 * Math.Sqrt(p.Works.Count) + i / 12f); int turn = Facing(-Math.Cos(a), -Math.Sin(a));
+            // the door looks in towards the others, unless that is where the weather comes from
+            if (look != null) turn = Enumerable.Range(0, 4).MaxBy(t => -Ways[t].x * Math.Cos(a) - Ways[t].z * Math.Sin(a) + 1.6 * (Ways[t].x * wind.x + Ways[t].z * wind.z) + .15 * Ways[t].z); bool side = (turn & 1) == 1; int fw = side ? d : w, fd = side ? w : d; int x0 = c.X + (int)(Math.Cos(a) * r) - fw / 2, z0 = c.Z + (int)(Math.Sin(a) * r) - fd / 2;
             if (Fit(p, x0, z0, fw, fd, h) is not var (y, cost)) continue; float s = cost + (float)r * .8f + 1.5f * Math.Abs(y - c.Y); if (best == null || s < best.Value.score) best = (s, new BlockPos(x0, y, z0, c.dimension), turn);
         }
-        if (best is not { } b || b.score > 110) { Say($"nowhere for a {use}: {string.Join(", ", No.Select(n => $"{n.Key} {n.Value}"))}"); return null; } return string.Create(CultureInfo.InvariantCulture, $"{use} {b.at.X} {b.at.Y} {b.at.Z} {b.at.dimension} {b.turn} {w} {d} {h} {wet:0.###} {(rockUp ? 1 : 0)} {Woods(p)} {rock} {Rand.Next(9999)} {boxes}");
+        if (best is not { } b || b.score > 110) { Say($"nowhere for a {use}: {string.Join(", ", No.Select(n => $"{n.Key} {n.Value}"))}"); return null; }
+        // what is built on goes on the side out of the wind. With the door to the north the far side is east, and it turns with the house
+        if (look != null && bay > 0) { var far = Ways[(b.turn + 1) & 3]; look = look with { Mirror = far.x * wind.x + far.z * wind.z < -.05f || Math.Abs(far.x * wind.x + far.z * wind.z) <= .05f && Rand.Next(2) == 0 }; }
+        look ??= new(rockUp ? Walls.Stone : Walls.Daub); return string.Create(CultureInfo.InvariantCulture, $"{use} {b.at.X} {b.at.Y} {b.at.Z} {b.at.dimension} {b.turn} {w - bay} {d} {h} {wet:0.###} {(rockUp ? 1 : 0)} {Woods(p)} {rock} {Rand.Next(9999)} {boxes} {look}");
     }
     static int Facing(double x, double z) => Math.Abs(x) > Math.Abs(z) ? x > 0 ? 1 : 3 : z > 0 ? 2 : 0;
     /// <summary>The floor height that moves the least earth, and how much it still moves. Null where a tree, water, a crop, somebody's claim or another building is in the way.</summary>
@@ -187,7 +218,7 @@ public class Places(ICoreServerAPI api, HearthfolkSystem sys)
     public BlockPos? Bed(Place p, EntityBehaviorBody b)
     {
         if (p.Own.TryGetValue(b.Person, out var mine) && p.Houses.Any(h => h.Beds.Contains(mine))) return mine; var alive = p.People.Select(x => x.Person).ToHashSet(); foreach (var k in p.Own.Keys.Where(k => !alive.Contains(k)).ToList()) p.Own.Remove(k);
-        var free = p.Houses.Where(h => h.Ever || h.Finished).SelectMany(h => h.Beds).Where(q => !p.Own.ContainsValue(q)).ToList(); if (free.Count == 0) return null; return p.Own[b.Person] = free.MinBy(q => q.DistanceTo(b.entity.Pos.AsBlockPos))!;
+        var free = p.Houses.Where(h => h.Ever || h.Finished).SelectMany(h => h.Beds).Where(q => !p.Own.ContainsValue(q)).ToList(); if (free.Count == 0) return null; var ours = p.Houses.Where(h => h.Shape.Look.For.Split(',').Contains(b.Kin)).SelectMany(h => h.Beds).Where(free.Contains).ToList(); if (ours.Count > 0) free = ours; return p.Own[b.Person] = free.MinBy(q => q.DistanceTo(b.entity.Pos.AsBlockPos))!;
     }
 
     // ---- frights

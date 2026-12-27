@@ -52,6 +52,8 @@ public class EntityBehaviorBody(Entity entity) : EntityBehavior(entity)
         ("farmer", 34, [("growing", 45)]), ("woodcutter", 12, [(Woodcraft.Craft, 40), ("building", 12)]), ("carpenter", 12, [("building", 45)]), ("mason", 10, [("masonry", 45), ("quarrying", 12)]),
         ("quarryman", 7, [("quarrying", 45), ("digging", 20)]), ("shepherd", 10, [("throwing", 14), (Woodcraft.Craft, 20)]), ("ditcher", 9, [("digging", 45)]), ("smith", 7, [("smithing", 45)]), ("soldier", 6, [("fighting", 22), ("throwing", 10)]),
     ];
+    /// <summary>Whose household they belong to. Somebody on their own is a household of one.</summary>
+    public string Kin { get => T.GetString("kin") ?? Person[..6]; set => T.SetString("kin", value); }
     public string Trade => T.GetString("trade") ?? "";
     void Brought()
     {

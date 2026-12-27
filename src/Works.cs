@@ -52,7 +52,7 @@ public abstract class Work(Yard yard, string spec)
     string Unfinished => Name + " (unfinished)";
     bool IsDone(Cell c) => c.Job switch
     {
-        Job.Clear => !Yard.Loose(c.Pos), Job.Fill => Yard.Solid(c.Pos) || Ours(c.Pos), Job.Frame => State(c.Pos) != 0,
+        Job.Clear => !Yard.Loose(c.Pos), Job.Fill => Yard.Solid(c.Pos) && Yard.Ba.GetBlock(c.Pos).BlockMaterial != EnumBlockMaterial.Leaves || Ours(c.Pos), Job.Frame => State(c.Pos) != 0,
         Job.Put => Yard.Ba.GetBlock(c.Pos) is var b && b.Id != 0 && b.FirstCodePart() == c.Sets!.FirstCodePart(), _ => c.Sets != null ? Yard.Ba.GetBlock(c.Pos).Id == c.Sets.Id : State(c.Pos) is 2 or -1
     };
     bool Ours(BlockPos p) => Yard.Ba.GetBlockEntity(p) is BlockEntityMicroBlock m && m.BlockName?.StartsWith(Name) == true || Cells.Any(k => k.Job is Job.Put or Job.Lay && k.Sets != null && k.Pos.Equals(p) && Yard.Ba.GetBlock(p).Id == k.Sets.Id);
@@ -71,7 +71,7 @@ public abstract class Work(Yard yard, string spec)
     bool Held(Cell c)
     {
         if (c.Job is Job.Clear or Job.Put or Job.Fill || this is Pit) return true; if (c.Job == Job.Cover && State(c.Pos) == 1) return Yard.Solid(c.Pos.DownCopy()) || !Cells.Any(k => k.Job == Job.Cover && !k.Done && k.Pos.X == c.Pos.X && k.Pos.Z == c.Pos.Z && k.Pos.Y == c.Pos.Y - 1);
-        if (Yard.Ba.GetBlock(c.Pos.DownCopy()) is { Id: > 0 } b && b.Replaceable < 5000 && b.BlockMaterial != EnumBlockMaterial.Leaves) return true; bool At_(int x, int z) => State(c.Pos.AddCopy(x, 0, z)) >= 1; if (c.Job == Job.Lay) return At_(-1, 0) && At_(1, 0) || At_(0, -1) && At_(0, 1); /* a lintel */ return BlockFacing.HORIZONTALS.Any(f => State(c.Pos.AddCopy(f)) >= 1);
+        if (Yard.Ba.GetBlock(c.Pos.DownCopy()) is { Id: > 0 } b && b.Replaceable < 5000 && b.BlockMaterial != EnumBlockMaterial.Leaves) return true; bool At_(int x, int z) => State(c.Pos.AddCopy(x, 0, z)) >= 1; if (c.Job == Job.Lay) return At_(-1, 0) && At_(1, 0) || At_(0, -1) && At_(0, 1); /* a lintel */ return State(c.Pos.UpCopy()) >= 1 || BlockFacing.HORIZONTALS.Any(f => State(c.Pos.AddCopy(f)) >= 1);
     }
 
     /// <summary>Does one piece. False if it cannot be done just now, such as when somebody stands there.</summary>
@@ -132,7 +132,7 @@ public class Yard(ICoreServerAPI api, HearthfolkSystem sys)
     /// <summary>The rock under this spot and how deep it lies.</summary>
     public (string rock, int deep)? Rock(int x, int z, int dim) { var p = new BlockPos(x, Ground(x, z, dim), z, dim); for (int i = 0; i < 7; i++, p.Y--) if (Ba.GetBlock(p) is { BlockMaterial: EnumBlockMaterial.Stone } b && b.Variant["rock"] is { } r && Find("drystone-" + r) != null) return (r, i); return null; }
     /// <summary>What the carvings borrow their look from.</summary>
-    public System.Func<Stuff, Block> Look(string wood, string rock) => s => Find(s switch { Stuff.Pole => $"log-placed-{wood}-ud", Stuff.Rod => $"debarkedlog-{wood}-ud", Stuff.Straw => "hay-normal-ud", Stuff.OldStraw => "hay-aged-ud", Stuff.Bough => $"leaves-placed-{wood}", Stuff.Daub => "daub-brownlight-normal", Stuff.Rock => "rock-" + rock, Stuff.Rubble => "cobblestone-" + rock, _ => "soil-low-normal" }) ?? Find("log-placed-oak-ud")!;
+    public System.Func<Stuff, Block> Look(string wood, string rock, string daub = "brownlight") => s => Find(s switch { Stuff.Pole => $"log-placed-{wood}-ud", Stuff.Rod => $"debarkedlog-{wood}-ud", Stuff.Straw => "hay-normal-ud", Stuff.OldStraw => "hay-aged-ud", Stuff.Bough => $"leaves-placed-{wood}", Stuff.Daub => $"daub-{daub}-normal", Stuff.Rock => "rock-" + rock, Stuff.Rubble => "cobblestone-" + rock, _ => "soil-low-normal" }) ?? Find("log-placed-oak-ud")!;
 }
 
 /// <summary>A house on real ground: hut, granary, silo or hall.</summary>
@@ -142,21 +142,21 @@ public class Building : Work
     /// <param name="spec">use x y z dim turn wide deep high wet stone wood rock seed boxes</param>
     public Building(Yard yard, string spec) : base(yard, spec)
     {
-        var a = spec.Split(' '); int I(int i) => int.Parse(a[i]); Use = a[0]; At = new BlockPos(I(1), I(2), I(3), I(4)); Turn = I(5); bool store = Use is "granary" or "silo"; Shape = new(I(6), I(7), I(8), F(a[9]), a[10] == "1", store, Use == "hut", I(13)); Wood = a[11]; Rock = a[12]; int boxes = I(14); W = Shape.Wide; D = Shape.Deep;
-        Name = Use switch { "hut" => "Hut", "granary" => "Granary", "silo" => "Silo", _ => "Hall" }; look = yard.Look(Wood, Rock); Radius = Math.Max(W, D) / 2f + 1; Door = P(W / 2, 0, 0); Step = P(W / 2, 0, -1);
+        var a = spec.Split(' '); int I(int i) => int.Parse(a[i]); Use = a[0]; At = new BlockPos(I(1), I(2), I(3), I(4)); Turn = I(5); bool store = Use is "granary" or "silo"; Shape = new(I(6), I(7), I(8), F(a[9]), Traits.Read(a, 15, a[10] == "1"), store, Use == "hut", I(13)); Wood = a[11]; Rock = a[12]; int boxes = I(14); W = Shape.Full; D = Shape.Deep;
+        Name = Use switch { "hut" => "Hut", "granary" => "Granary", "silo" => "Silo", _ => "Hall" }; look = yard.Look(Wood, Rock, Shape.Look.Daub); Radius = Math.Max(W, D) / 2f + 1; int door = Shape.DoorAt; Door = P(door, 0, 0); Step = P(door, 0, -1);
         // the ground under it, and room for it to stand
         for (int x = -1; x <= W; x++) for (int z = -1; z <= D; z++)
         {
-            var p = P(x, 0, z); int g = yard.Ground(p.X, p.Z, p.dimension); bool wall = x == 0 || z == 0 || x == W - 1 || z == D - 1, foot = x >= 0 && z >= 0 && x < W && z < D, step = z == -1 && Math.Abs(x - W / 2) <= 1;
+            var p = P(x, 0, z); int g = yard.Ground(p.X, p.Z, p.dimension); bool wall = x == 0 || z == 0 || x == W - 1 || z == D - 1, foot = x >= 0 && z >= 0 && x < W && z < D, step = z == -1 && Math.Abs(x - door) <= 1;
             if (foot || step) { for (int y = Math.Max(At.Y - 4, g + 1); y < At.Y; y++) Cells.Add(new(new BlockPos(p.X, y, p.Z, p.dimension), Job.Fill, new(Earth: 1), 5)); }
             for (int y = foot || step ? At.Y : At.Y + 1; y <= Math.Max(g, At.Y + (foot ? Shape.High : 1)); y++) if (y <= g || foot) Cells.Add(new(new BlockPos(p.X, y, p.Z, p.dimension), Job.Clear, default, y <= g ? 5 : 1));
         }
         for (int y = At.Y + Shape.High + 6; y >= At.Y - 1; y--) for (int x = -1; x <= W; x++) for (int z = -1; z <= D; z++)
         {
-            var p = P(x, y - At.Y, z); bool frame = Any(p, false), all = Any(p, true); if (!all) continue; bool roof = y - At.Y >= Shape.High, bed = Shape.Beds && x > 0 && z > 0 && x < W - 1 && z < D - 1 && y == At.Y, odd = ((p.X + p.Y + p.Z) & 1) == 0;
+            var p = P(x, y - At.Y, z); bool frame = Any(p, false), all = Any(p, true); if (!all) continue; bool roof = y - At.Y >= Shape.High, main = Shape.Main(x), bed = Shape.Beds && z > 0 && z < D - 1 && y == At.Y && (main ? Shape.Main(x - 1) && Shape.Main(x + 1) && x > 0 && x < W - 1 : Shape.Look.Side == Side.Room && x >= 0 && x < W && Inner(x)), odd = ((p.X + p.Y + p.Z) & 1) == 0;
             if (bed) { Beds.Add(p); Cells.Add(new(p, Job.Cover, new(Straw: 3), 3)); continue; } if (y < At.Y) continue;
-            if (!roof && Shape.Stone && x >= 0 && z >= 0 && x < W && z < D) { Cells.Add(new(p, Job.Lay, new(Stone: 6), 9)); continue; }
-            if (frame) Cells.Add(new(p, Job.Frame, new(Stick: 4), 6)); Cells.Add(new(p, Job.Cover, roof ? Shape.Closed && y == At.Y + Shape.High ? new(Straw: 3, Earth: odd ? 1 : 0) : new(Straw: 5) : new(Straw: 1, Earth: odd ? 1 : 0), 6));
+            if (!roof && x >= 0 && z >= 0 && x < W && z < D && main && Shape.Look.Walls != Walls.Daub) { Cells.Add(Shape.Stone ? new(p, Job.Lay, new(Stone: 6), 9) : new(p, Job.Lay, new(Log: 2), 9)); continue; }
+            if (frame) Cells.Add(new(p, Job.Frame, new(Stick: 4), 6)); Cells.Add(new(p, Job.Cover, roof ? Shape.Closed && y == At.Y + Shape.High ? new(Straw: 3, Earth: odd ? 1 : 0) : new(Straw: 5) : new(Straw: 1, Earth: odd ? 1 : 0, Stone: Shape.Look.Plinth && main && y == At.Y ? 3 : 0), 6));
         }
         if (store)
         {
@@ -164,8 +164,10 @@ public class Building : Work
             for (int y = 0, n = 0; y < Math.Min(3, Shape.High); y++) for (int z = D - 2; z >= D - 2; z--) for (int x = 1; x < W - 1 && n < boxes; x++, n++) { var p = P(x, y, z); Boxes.Add(p); Cells.Add(new(p, Job.Put, new(Log: 3), 14) { Sets = Use == "silo" ? crate : chest, Type = Use == "silo" ? "wood-" + Wood : "normal-generic", Turn = Turn * -GameMath.PIHALF }); }
             Cells.Add(new(Door, Job.Put, new(Log: 2), 14) { Sets = yard.Find("door-solid-" + Wood) ?? yard.Find("door-solid-oak"), Turn = Turn switch { 0 => 0, 1 => -GameMath.PIHALF, 2 => GameMath.PI, _ => GameMath.PIHALF } });
         }
+        if (Shape.Look.Side == Side.Store && (yard.Find("stationarybasket-east") ?? yard.Find("chest-east")) is { } keep) for (int z = D - 2; z >= Math.Max(1, D - 3); z--) { var p = P(Shape.Look.Mirror ? 1 : W - 2, 0, z); Boxes.Add(p); Cells.Add(new(p, Job.Put, keep.Code.Path.StartsWith("chest") ? new(Log: 3) : new(Straw: 8), 10) { Sets = keep, Type = keep.Code.Path.StartsWith("chest") ? "normal-generic" : "reed", Turn = Turn * -GameMath.PIHALF }); }
         if (Use == "hall") Fire = P(W / 2, 0, D / 2); Cells = Cells.OrderBy(c => c.Job).ThenBy(c => c.Job == Job.Clear ? -c.Pos.Y : c.Pos.Y).ToList();
     }
+    bool Inner(int x) => Shape.Look.Mirror ? x == 1 : x == W - 2;
     BlockPos P(int x, int y, int z) { var (ox, oz) = House.Out(x, z, Turn, W, D); return At.AddCopy(ox, y, oz); }
     Stuff Of(BlockPos p, float x, float y, float z, bool covered) { float w = W * 16, d = D * 16; bool side = (Turn & 1) == 1; var (lx, lz) = House.Into((p.X - At.X) * 16 + x + .5f, (p.Z - At.Z) * 16 + z + .5f, Turn, side ? w : w, d); return Shape.At(lx, (p.Y - At.Y) * 16 + y + .5f, lz, covered); }
     bool Any(BlockPos p, bool covered) { int n = 0; for (int y = 0; y < 16; y += 2) for (int z = 1; z < 16; z += 2) for (int x = 0; x < 16; x += 2) if (Of(p, x, y, z, covered) != Stuff.None && ++n > 5) return true; return false; }

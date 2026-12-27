@@ -43,6 +43,8 @@ public class HearthfolkSystem : ModSystem
             var t = w.GetEntityType(new AssetLocation(Id + ":peasant-" + (w.Rand.Next(2) == 0 ? "male" : "female"))); if (t == null) return all;
             var e = w.ClassRegistry.CreateEntity(t); e.Pos.SetPos(p.ToVec3d().Add(.5, .1, .5)); e.Pos.Yaw = (float)(w.Rand.NextDouble() * 6.28); w.SpawnEntity(e); all.Add(e); i++;
         }
+        // people on the road are seldom alone: some are on their own, more are couples, and some have a whole family with them
+        for (int i = 0; i < all.Count;) { int many = w.Rand.Next(10) switch { < 2 => 1, < 6 => 2, < 8 => 3, < 9 => 4, _ => 6 }; string kin = Guid.NewGuid().ToString("N")[..6]; for (; many > 0 && i < all.Count; many--, i++) if (all[i].GetBehavior<EntityBehaviorBody>() is { } b) b.Kin = kin; }
         return all;
     }
 }
