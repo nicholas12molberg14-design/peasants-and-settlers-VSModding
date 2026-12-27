@@ -23,7 +23,7 @@ public class HearthfolkSystem : ModSystem
         sapi = api; Footing = new(api); Fields = new(api); api.Event.SaveGameLoaded += Fields.Load; api.Event.GameWorldSave += Fields.Save; Around = new(api, Tools = new(api), Fields); Around.Sys = this; Shelter = new(api); Game = new(api); api.Event.SaveGameLoaded += Shelter.Load; api.Event.GameWorldSave += Shelter.Save; Paths = new(api); Places = new(api, this);  Footing.Home = Places.Home; api.Event.SaveGameLoaded += Places.Load; api.Event.GameWorldSave += Places.Save; api.Event.SaveGameLoaded += Paths.Load; api.Event.GameWorldSave += Paths.Save; api.Event.RegisterGameTickListener(_ => { Places.Wake(); Places.Tick(); }, 1300); var p = api.ChatCommands.Parsers;
         api.ChatCommands.Create("folk").WithDescription("Hearthfolk: a group of people to watch").RequiresPrivilege(Privilege.gamemode).RequiresPlayer()
             .BeginSubCommand("come").WithDescription("A few people set out for the place you stand in, from out of sight").WithArgs(p.OptionalInt("how many", 2)).HandleWith(a => { if (Places.At(a.Caller.Pos.AsBlockPos) is not { } at || at.People.Count == 0) return TextCommandResult.Error("Nobody lives here."); int far = Places.Come(at, Math.Clamp((int)a[0], 1, 30)); return far == 0 ? TextCommandResult.Error("There is no way in from outside.") : TextCommandResult.Success($"They are {far} blocks off and on their way."); }).EndSubCommand()
-            .BeginSubCommand("arrive").WithDescription("A few people turn up around you with nothing").WithArgs(p.OptionalInt("how many", 7)).HandleWith(a => { var at = a.Caller.Pos; int n = Arrive(at, Math.Clamp((int)a[0], 1, 30), a.Caller.Entity.Pos.Dimension).Count; return TextCommandResult.Success($"{n} people have turned up."); }).EndSubCommand()
+            .BeginSubCommand("arrive").WithDescription("Settlers turn up around you with food, seed, tools and some building stuff in their packs. Say bare and they come with nothing").WithArgs(p.OptionalInt("how many", 7), p.OptionalWordRange("packs", "packed", "bare")).HandleWith(a => { var at = a.Caller.Pos; int n = Arrive(at, Math.Clamp((int)a[0], 1, 30), a.Caller.Entity.Pos.Dimension, bare: (string?)a[1] == "bare").Count; return TextCommandResult.Success($"{n} people have turned up."); }).EndSubCommand()
             .BeginSubCommand("raise").WithDescription("Puts one building up at once near you, to look at. Nobody has to live here").WithArgs(p.Word("what", new[] { "hut", "granary", "silo", "hall", "smithy", "pit", "wall" })).HandleWith(a => { var said = Places.Raise(a.Caller.Pos.AsBlockPos, (string)a[0]); return said == null ? TextCommandResult.Success("There it stands.") : TextCommandResult.Error(said); }).EndSubCommand()
             .BeginSubCommand("place").WithDescription("How the settlement near you is doing").HandleWith(a => TextCommandResult.Success(Places.Tell(a.Caller.Pos.AsBlockPos))).EndSubCommand()
             .BeginSubCommand("list").WithDescription("How everyone near you is").HandleWith(a => TextCommandResult.Success(string.Join("\n", Near(a.Caller.Pos, 100).Select(Tell).DefaultIfEmpty("Nobody nearby.")))).EndSubCommand();
@@ -34,7 +34,9 @@ public class HearthfolkSystem : ModSystem
         var b = e.GetBehavior<EntityBehaviorBody>(); var h = e.GetBehavior<EntityBehaviorHunger>(); var l = e.GetBehavior<EntityBehaviorTaskAI>()?.TaskManager.GetTask<AiTaskLive>(); var hp = e.GetBehavior<EntityBehaviorHealth>();
         return e.Alive ? $"{e.GetName()}{(b.Trade.Length > 0 ? ", " + b.Trade : "")}: {b.Doing.Replace('-', ' ')}, health {hp?.Health:0.#}, fed {100 * h?.Saturation / h?.MaxSaturation:0}%, warmth {100 * b.Warmth:0}%, tired {100 * b.Tired:0}%, carrying {l?.Food:0} food and {l?.Fuel:0}s of fuel" : $"{e.GetName()}: dead, {b.LastHurt}";
     }
-    public List<Entity> Arrive(Vec3d at, int n, int dim)
+    /// <param name="to">Where they are bound, if that is somewhere else.</param>
+    /// <param name="bare">With nothing but their clothes.</param>
+    public List<Entity> Arrive(Vec3d at, int n, int dim, BlockPos? to = null, bool bare = false)
     {
         var w = sapi!.World; var all = new List<Entity>();
         for (int i = 0, tries = 0; i < n && tries < n * 20; tries++)
@@ -45,6 +47,6 @@ public class HearthfolkSystem : ModSystem
         }
         // people on the road are seldom alone: some are on their own, more are couples, and some have a whole family with them
         for (int i = 0; i < all.Count;) { int many = w.Rand.Next(10) switch { < 2 => 1, < 6 => 2, < 8 => 3, < 9 => 4, _ => 6 }; string kin = Guid.NewGuid().ToString("N")[..6]; for (; many > 0 && i < all.Count; many--, i++) if (all[i].GetBehavior<EntityBehaviorBody>() is { } b) b.Kin = kin; }
-        return all;
+        if (!bare) new Provisions(sapi, Fields).Pack(all, to ?? at.AsBlockPos); return all;
     }
 }

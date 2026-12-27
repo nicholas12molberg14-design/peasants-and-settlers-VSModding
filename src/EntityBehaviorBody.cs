@@ -64,10 +64,10 @@ public class EntityBehaviorBody(Entity entity) : EntityBehavior(entity)
     public float Slow(string craft) => 1.45f - .8f * (1 - (float)Math.Exp(-Practice(craft) / 25));
 
     /// <summary>1 = eaten and fine, -1 = seen it hurt somebody, 0 = no idea.</summary>
-    public int Knows(string food) => T.GetTreeAttribute("food")?.GetInt(food) is { } own and not 0 ? own : Common(food);
+    public int Knows(string food) => T.GetTreeAttribute("food")?.GetInt(food) is { } own and not 0 ? own : Common(entity.World, food);
     static readonly Dictionary<string, int> common = [];
     /// <summary>These are grown people from a settled country, who have lost everything but what they know. Which mushrooms kill is among the first things a child there is taught.</summary>
-    int Common(string food) { if (common.TryGetValue(food, out int k)) return k; var at = new AssetLocation(food); CollectibleObject? c = entity.World.GetItem(at); c ??= entity.World.GetBlock(at); return common[food] = c?.NutritionProps is { } n ? n.Health < 0 ? -1 : 1 : 0; }
+    public static int Common(IWorldAccessor world, string food) { if (common.TryGetValue(food, out int k)) return k; var at = new AssetLocation(food); CollectibleObject? c = world.GetItem(at); c ??= world.GetBlock(at); return common[food] = c?.NutritionProps is { } n ? n.Health < 0 ? -1 : 1 : 0; }
     public void Learn(string food, bool bad) { var t = T.GetOrAddTreeAttribute("food"); if (bad || t.GetInt(food) == 0) t.SetInt(food, bad ? -1 : 1); }
 
     /// <summary>By the fire they tell each other what made them ill. What is good they keep to finding out for themselves.</summary>

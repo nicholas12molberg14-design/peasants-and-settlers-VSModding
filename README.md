@@ -6,13 +6,15 @@ The code calls itself `hearthfolk` until the name is settled. `tools/rename.sh <
 
 ## What works so far
 
-Seven people with nothing but what they know. They come from a settled country of the early Renaissance and have forgotten none of it. What they lack is tools, materials and hands. They forage, fetch wood, light a fire, sit by it, sleep, share food and can die.
+Seven people with what they carried here and what they know. They come from a settled country of the early Renaissance and have forgotten none of it. What they lack is tools, materials and hands. Settlers bring bread and cured meat for about five days, seed that will grow where they are going, flint tools shared out between a household, and sticks and dry grass for a first roof. They can also come with nothing at all. They forage, fetch wood, light a fire, sit by it, sleep, share food and can die.
 
 They also build. Nobody has a plan of a hut. The people at one fire know where the wind and the wet get at the places they sit and sleep, and that gives the shelter its shape: how far round the fire it goes, how steep it stands and how far it reaches overhead. It is one continuous form, bent poles with rods woven through them, thatched with pulled grass, or with leafy boughs where no grass grows, in whatever wood is nearby. It is cut into ordinary chiselled blocks only when it is built. The next piece of work goes where it keeps out the most, frame first, then thatch from the ground up.
 
 Tools come from the same weighing. Nobody is told to make an axe. When somebody sees that cutting a tree or a patch of grass would beat what their hands can do, by more than it costs to find a stone and strike it, they do that first. Which tools a stone and a stick can make, and what each is good for, is read from the game's own recipes, drops and mining speeds. Unsure hands break the stone about half the time and get better by doing it or watching. Tools wear out.
 
 They eat what the land has. A knife gets the roots of reeds, wild crops are anyone's, and whatever the game says turns into food over a fire goes on the fire. They hunt when the meat on an animal is worth the walk and the throws it would take. A thrown spear is a real thing in the air: how far it strays comes from the thrower's practice, and it hits what it meets. Animals that run from players run from these people too, from as far off as they notice a player on tiptoe. Nobody hunts what bites back, what is tame, or what is swimming, and nobody throws with a person in the way. Where the land is poor, hungry people go farther. By the fire they tell each other which foods made them ill, and those who have food give some to those who have less.
+
+How much of the day goes on food follows from how long the food would last. They set the days of food between them against the days until the first of their crops can be eaten, and the shorter they are the more a root is worth and the less a wall is. Where anybody saw something to eat is remembered by all of them, so somebody in need of a load walks to the best of it and does not wander. What spoils first is eaten first.
 
 They plant. Each person asks what one more plant would feed them from now on: less for being a long way off, nothing if the cold would get it first, and little to somebody who is starving today. So wild food comes first and fields grow when there is a little to spare. How long things take, how much they give and what kills them is read from the game's own crops and bushes. A knife takes a cutting from a wild bush, a hoe turns the ground, and the ground is chosen by how wet, rich and near it is, and by what is already growing next to it. Nobody draws a field. Grain can be eaten or sown, by the same person's choice. What a player planted is the player's.
 
@@ -45,6 +47,7 @@ Nobody follows a schedule. Whenever someone is free they compare everything in r
 | `src/AiTaskLive.Village.cs` | Working on what was settled, storing food, talking, standing guard, planting trees |
 | `src/Woodcraft.cs` | Being noticed later and seeing sooner, learned among trees, and three corrections to the game's way finding: headroom on a step, tilled hillsides, and fire, which is stepped across only when there is no way round |
 | `src/EntityBehaviorPack.cs` | What a person can carry |
+| `src/Provisions.cs` | What settlers bring with them |
 | `src/Game.cs` | Animals as food: what is on them, how near they let people come, and throwing |
 | `src/Carving.cs` | The crafts, and the carving they fill in |
 | `src/AiTaskLive.cs` | Weighing what to do next, and doing it |
@@ -60,7 +63,7 @@ sh tools/pack.sh
 
 Put the zip from `build/` in your `Mods` folder. In a world, with creative rights:
 
-- `/folk arrive 7` makes seven people turn up around you
+- `/folk arrive 7` makes seven settlers turn up around you with full packs, and `/folk arrive 7 bare` has them come with nothing
 - `/folk list` says how each of them is doing
 - `/folk come 2` has two more set out for the place you stand in, from out of sight
 - `/folk place` says how the place you stand in is doing
@@ -70,8 +73,8 @@ Put the zip from `build/` in your `Mods` folder. In a world, with creative right
 
 `VINTAGE_STORY=<server folder> sh tests/ingame/run.sh [seed] [port]` starts a real server, puts seven people in a wild spot and writes down what happens every minute. `FOLK_MINUTES`, `FOLK_HOUR` and `FOLK_DAY` set how long and when. Two real minutes are one game hour. `FOLK_GAME` takes a list of animals to put nearby, and gives everyone a spear and a knife, to watch the hunting by itself. `FOLK_SKIP` lets that many days pass at once half way through, to see what was planted ripen. `FOLK_PUT=x,y,z` sets the people down in a spot of your choice, such as a hole, and `FOLK_CLIMB=x,y,z` works out alone how much earth has to be moved to get out of it.
 
-More for long runs: `FOLK_PEOPLE` sets how many, `FOLK_STOCK=1` gives them full packs, `FOLK_RAID=n` sends n drifters every night, `FOLK_LEAP=n` lets n days go by every night so that a season fits in a few days of watching, `FOLK_WILD=0` stops the trickle of animals that stands in for the ones the game keeps putting near a player, `FOLK_RESUME=1` carries on with a saved world, and `FOLK_SHOW=<file>` puts one of every building up and says whether the game takes the stores for closed rooms.
+More for long runs: `FOLK_PEOPLE` sets how many, `FOLK_STOCK=1` gives them the makings of a building each instead of settlers' packs, `FOLK_BARE=1` gives them nothing, `FOLK_RAID=n` sends n drifters every night, `FOLK_LEAP=n` lets n days go by every night so that a season fits in a few days of watching, `FOLK_WILD=0` stops the trickle of animals that stands in for the ones the game keeps putting near a player, `FOLK_RESUME=1` carries on with a saved world, and `FOLK_SHOW=<file>` puts one of every building up and says whether the game takes the stores for closed rooms.
 
-For single things: `FOLK_FORGE=clay-blue:40,...` puts up a smithy with that in its chest, and with it `FOLK_WORK=pit!,wall` marks out things for them to build, or puts them up at once where there is a `!`. `FOLK_HOMES=<file>` puts six different households' homes up side by side and writes the scene down. `FOLK_FIND` counts what lies near the start.
+For single things: `FOLK_FORGE=clay-blue:40,...` puts up a smithy with that in its chest, and with it `FOLK_WORK=pit!,wall` marks out things for them to build, or puts them up at once where there is a `!`. `FOLK_HOMES=<file>` puts six different households' homes up side by side and writes the scene down. `FOLK_FIND` counts what lies near the start, and `FOLK_LARDER=1` adds up what there is to eat, by how far off it is.
 
 Never commit game files or DLLs here.

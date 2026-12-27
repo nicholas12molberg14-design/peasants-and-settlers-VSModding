@@ -22,6 +22,7 @@ public class Fields(ICoreServerAPI api)
     const string Key = HearthfolkSystem.Id + ".fields"; const int Far = 22, Clear = 6;
     Dictionary<CollectibleObject, Plant>? all; readonly HashSet<BlockPos> ours = [];
     IBlockAccessor Ba => api.World.BlockAccessor; IGameCalendar Cal => api.World.Calendar;
+    public IReadOnlyDictionary<CollectibleObject, Plant> All => all ??= Find();
     public Plant? Of(CollectibleObject? c) => c != null && (all ??= Find()).TryGetValue(c, out var p) ? p : null;
 
     Dictionary<CollectibleObject, Plant> Find()
@@ -107,6 +108,11 @@ public class Fields(ICoreServerAPI api)
     /// <summary>What is still to come of something in the ground, and whether that is grain.</summary>
     public float Feeds(Block b) => b is BlockCrop c ? (all ??= Find()).Values.FirstOrDefault(p => p.Sets is BlockCrop k && k.Variant["type"] == c.Variant["type"])?.Food ?? 0 : b.HasBehavior<BlockBehaviorFruitingBush>() ? 200 : 0;
     public bool Grain(Block b) => (all ??= Find()).Any(p => p.Value.Sets is BlockCrop k && k.Variant["type"] == b.Variant["type"] && p.Key.NutritionProps?.FoodCategory == EnumFoodCategory.Grain);
+    /// <summary>How many days until the first of the crops about here can be eaten. Null if nothing is growing.</summary>
+    public float? Soonest(BlockPos at, int range)
+    {
+        float? days = null; foreach (var (p, b) in Growing) if (b is BlockCrop { CropProps: { } c } crop && p.DistanceTo(at) < range && All.Values.FirstOrDefault(k => k.Sets is BlockCrop s && s.Variant["type"] == b.Variant["type"]) is { } plant) days = Math.Min(days ?? 999, plant.Days * (1 - crop.CurrentCropStage / (float)c.GrowthStages)); return days;
+    }
     public bool Still(Plot p) => Fit(p.Pos.DownCopy(), out _, out _);
 
     // ---- working it

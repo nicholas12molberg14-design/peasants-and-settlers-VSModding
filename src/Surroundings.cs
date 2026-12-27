@@ -15,14 +15,14 @@ public readonly record struct Gives(float Satiety, float BurnSeconds, float Work
 public class Surroundings(ICoreServerAPI api, Tools tools, Fields fields)
 {
     public const int Patch = 16; const long FreshMs = 60000;
-    class Seen { public long At; public readonly List<BlockPos> Things = [], Fires = [], Grit = []; public readonly List<(BlockPos at, int good)> Lodes = []; }
+    class Seen { public long At; public readonly List<BlockPos> Things = [], Fires = [], Grit = []; public readonly List<(BlockPos at, int good)> Lodes = []; public BlockPos? Best; public float Food; }
     readonly Dictionary<(int, int, int), Seen> patches = []; readonly Dictionary<BlockPos, (long who, long until)> taken = [];
     readonly Dictionary<int, Gives[]> tables = []; int looksThisSecond; long second;
 
     /// <summary>What a block gives with this tool in hand, or with none.</summary>
     public Gives Of(Block b, Item? tool = null) { _ = Sys?.Metal; if (!tables.TryGetValue(tool?.Id ?? 0, out var t)) tables[tool?.Id ?? 0] = t = api.World.Blocks.Select(x => Read(x, tool)).ToArray(); return b.Id < t.Length ? t[b.Id] : default; }
     /// <summary>The best of what they could do with it, going by everything they carry.</summary>
-    public Gives Best(Block b, List<Item> held, out Item? with) { with = null; var g = Of(b); foreach (var t in held) { var h = Of(b, t); if (h.Work > 0 && (g.Work <= 0 || h.Tree || h.Straw / h.Work > g.Straw / g.Work || h.Satiety > g.Satiety || h.BurnSeconds / h.Work > g.BurnSeconds / g.Work)) { g = h; with = t; } } return g; }
+    public Gives Best(Block b, List<Item> held, out Item? with) { with = null; var g = Of(b); foreach (var t in held) { var h = Of(b, t); if (h.Work > 0 && (g.Work <= 0 || h.Tree || h.Satiety > g.Satiety || h.Satiety == g.Satiety && (h.Straw / h.Work > g.Straw / g.Work || h.BurnSeconds / h.Work > g.BurnSeconds / g.Work))) { g = h; with = t; } } return g; }
     bool Any(Block b) => Of(b).Work > 0 || tools.Kinds.Any(k => Of(b, k.Tool).Work > 0);
 
     /// <summary>How long one of these burns. The game lets a fresh flower burn like a stick; living plants are too green to.</summary>
@@ -35,6 +35,8 @@ public class Surroundings(ICoreServerAPI api, Tools tools, Fields fields)
     }
     /// <summary>What one of these feeds somebody, as it is or cooked.</summary>
     public static float Eaten(CollectibleObject c) => c.NutritionProps is { Satiety: > 0, FoodCategory: not EnumFoodCategory.NoNutrition } n ? n.Satiety : Cooked(c)?.satiety * .8f ?? 0;
+    /// <summary>How many hours it keeps.</summary>
+    public static float Lasts(CollectibleObject c) => c.TransitionableProps?.Where(t => t.Type == EnumTransitionType.Perish).Select(t => t.FreshHours.avg).DefaultIfEmpty(9999).Min() ?? 9999;
     static Block? Stub(IWorldAccessor w, Block b) => b is BlockReeds && b.Variant["state"] == "normal" ? w.GetBlock(b.CodeWithVariants(["habitat", "state"], ["land", "harvested"])) : null;
     public Block? Stub(Block b) => Stub(api.World, b);
     Gives Read(Block b, Item? tool)
@@ -82,12 +84,22 @@ public class Surroundings(ICoreServerAPI api, Tools tools, Fields fields)
                 if (Any(b)) { if (b is not BlockLog || ba.GetBlock(p.DownCopy()) is { BlockMaterial: EnumBlockMaterial.Soil or EnumBlockMaterial.Gravel or EnumBlockMaterial.Sand or EnumBlockMaterial.Stone }) { s.Things.Add(p.Copy()); if (b is BlockLog && b.Variant["type"] == "grown" && s.Lodes.Count(l => l.good == Goods.Log) < 3) s.Lodes.Add((p.Copy(), Goods.Log)); } } else if (b.HasBehavior<BlockBehaviorHeatSource>() || b is BlockFirepit) { if (Sys?.Places.All.Any(k => k.Works.Any(w => w is Smithy m && m.Fire.Equals(p))) != true) s.Fires.Add(p.Copy()); }
             }
         }
+        // what somebody with a knife could eat here, and where the thick of it is
+        var held = Knives; float most = 0; foreach (var q in s.Things) { var on = ba.GetBlock(q); if (Of(on, held[0]).FoodCode == null && Of(on).FoodCode == null || !Safe(q, held, out float eats)) continue; s.Food += eats; if (eats > most) { most = eats; s.Best = q; } }
         return patches[key] = s;
     }
     IEnumerable<Seen> Near(Vec3d at, int range, int dim)
     {
         int x0 = (int)Math.Floor((at.X - range) / Patch), x1 = (int)Math.Floor((at.X + range) / Patch), z0 = (int)Math.Floor((at.Z - range) / Patch), z1 = (int)Math.Floor((at.Z + range) / Patch);
         for (int x = x0; x <= x1; x++) for (int z = z0; z <= z1; z++) yield return Look(x, z, dim);
+    }
+    List<Item>? knives; List<Item> Knives => knives ??= [api.World.GetItem(new AssetLocation("game:knife-generic-flint"))!];
+    bool Safe(BlockPos p, List<Item> held, out float eats) { var g = Now(p, held, out _); eats = g.Satiety; return g.FoodCode != null && eats > 0 && EntityBehaviorBody.Common(api.World, g.FoodCode) >= 0; }
+    /// <summary>The wild food on each patch of ground about here.</summary>
+    public IEnumerable<((int, int) patch, BlockPos? at, float food)> Forage(Vec3d at, int range, int dim)
+    {
+        int x0 = (int)Math.Floor((at.X - range) / Patch), x1 = (int)Math.Floor((at.X + range) / Patch), z0 = (int)Math.Floor((at.Z - range) / Patch), z1 = (int)Math.Floor((at.Z + range) / Patch);
+        for (int x = x0; x <= x1; x++) for (int z = z0; z <= z1; z++) { var s = Look(x, z, dim); if (s.At > 0) yield return ((x, z), s.Best, s.Food); }
     }
     public HearthfolkSystem? Sys;
     /// <summary>Clay, ore and gravel worth washing that show at the surface about here.</summary>

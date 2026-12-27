@@ -18,11 +18,13 @@ public class Place(BlockPos centre)
     public List<EntityBehaviorBody> People = []; public readonly Dictionary<string, BlockPos> Own = []; public string Said = "";
     public IEnumerable<Building> Houses => Works.OfType<Building>(); public IEnumerable<Building> Stores => Houses.Where(h => h.Boxes.Count > 0 && h.Cells.Any(c => c.Job == Job.Put && c.Done && h.Boxes.Contains(c.Pos))); public Pit? Pit => Works.OfType<Pit>().FirstOrDefault(p => p.Finished || p.Ever); public Smithy? Smithy => Works.OfType<Smithy>().FirstOrDefault(); public Ring? Wall => Works.OfType<Ring>().FirstOrDefault();
     /// <summary>How many days what they have between them would feed them all, and how far that falls short of what lets anyone sleep easy. People who can count see hunger coming, and put the wall off for it while they are still fed.</summary>
-    public float Days = 9; const float Ease = 5; public float Short => GameMath.Clamp(1 - Days / Ease, 0, 1);
+    public float Days = 9, Ease = 12; public float Short => GameMath.Clamp(1 - Days / Ease, 0, 1);
+    /// <summary>Wild food anybody has seen, by the patch of ground it is on: the middle of it, and what a day's picking there would come to.</summary>
+    public readonly Dictionary<(int, int), (BlockPos at, float food)> Larder = [];
     public float Stock, Holds; public long Counted = -99999999; public HashSet<BlockPos>? Walks; public double Walked = -99;
     /// <summary>What they have found out about the country: where clay and ore show, which gravel is worth washing, and where any of them has looked.</summary>
     public readonly Dictionary<BlockPos, int> Lodes = []; public readonly HashSet<BlockPos> Grit = []; public readonly HashSet<(int, int)> Been = [];
-    public void See(Surroundings around, Vec3d at, int dim) { Been.Add(((int)at.X >> 5, (int)at.Z >> 5)); var (lodes, grit) = around.Ground(at, 34, dim); foreach (var (p, g) in lodes) if (Lodes.Count < 900) Lodes.TryAdd(p, g); foreach (var p in grit) if (Grit.Count < 400) Grit.Add(p); }
+    public void See(Surroundings around, Vec3d at, int dim) { Been.Add(((int)at.X >> 5, (int)at.Z >> 5)); var (lodes, grit) = around.Ground(at, 34, dim); foreach (var (k, spot, food) in around.Forage(at, 34, dim)) if (spot != null && food > 120) Larder[k] = (spot, food); else Larder.Remove(k); foreach (var (p, g) in lodes) if (Lodes.Count < 900) Lodes.TryAdd(p, g); foreach (var p in grit) if (Grit.Count < 400) Grit.Add(p); }
     long rocky = -99999999; public void Rock() => rocky = Environment.TickCount64; /// <summary>Whether anybody has lately come up against rock without the means to break it.</summary>
     public bool Rocky => Environment.TickCount64 - rocky < 120000;
     static bool Pick(ItemStack s) => s.Collectible.Tool == EnumTool.Pickaxe;
@@ -63,6 +65,8 @@ public class Places(ICoreServerAPI api, HearthfolkSystem sys)
     {
         if (Yard.Now - p.Counted < 15000) return; p.Counted = Yard.Now; float food = 0, room = 0; foreach (var b in Boxes(p)) foreach (var s in b.Inventory) if (s.Empty) room += 32 * 90; else food += Surroundings.Eaten(s.Itemstack.Collectible) * s.StackSize; p.Stock = food; p.Holds = food + room;
         if (p.People.Count == 0) return; foreach (var b in p.People) { if (b.entity.GetBehavior<EntityBehaviorHunger>() is { } h) food += h.Saturation; food += b.entity.GetBehavior<EntityBehaviorVillagerInv>()?.Inventory.Where(s => !s.Empty).Sum(s => Surroundings.Eaten(s.Itemstack.Collectible) * s.StackSize) ?? 0; } p.Days = food / (p.People.Count * EntityBehaviorBody.Daily);
+        // what has to last is the time until the ground gives something back: with nothing sown that is a whole growing season away, and a first harvest can be late or thin
+        p.Ease = GameMath.Clamp((sys.Fields.Soonest(p.Centre, Span) ?? 9) * 1.5f + 3, 5, 15);
     }
     /// <summary>What they would like to have in the store: enough to last the rest of the cold, or until the next harvest.</summary>
     public float Wish(Place p) { double y = Cal.DayOfYear / (double)Cal.DaysPerYear; float days = (float)Cal.DaysPerYear * (y is > .4 and < .92 ? .3f : .12f); return Math.Max(3, p.People.Count) * EntityBehaviorBody.Daily * days; }
@@ -87,7 +91,9 @@ public class Places(ICoreServerAPI api, HearthfolkSystem sys)
         bool pit = p.Works.Any(w => w is Pit), wall = p.Wall != null; var ideas = new List<(string what, float good, float hours, System.Func<string?> plan)>();
         float Of(System.Func<EntityBehaviorBody, float> f) => voices.Count == 0 ? 0 : voices.Average(f);
         float turn = Turning(p), cold = Of(b => (p.Own.ContainsKey(b.Person) ? .2f : 1) * GameMath.Clamp((21 - b.Night + turn) / 9, .25f, 1.6f)); if (beds < n) ideas.Add(("a hut", cold * Math.Min(1, (n - beds) / 4f + .4f), 30, () => Home(p, beds == 0 ? 2 : cold)));
-        if (most > 0 && room < grown + carried) { bool silo = grain > .55f * grown && stores.Count > 0; ideas.Add((silo ? "a silo" : "a granary", Of(b => .35f + 1.4f * b.Lean) * Math.Min(1.5f, most / (n * 1.6f * EntityBehaviorBody.Daily)), 22, () => silo ? House(p, "silo", 3, 3, 3, 3) : House(p, "granary", 5, 4, 2, GameMath.Clamp(n / 2, 3, 6)))); }
+        // a store has to stand by the time there is something to put in it, and not long before
+        float soon = stores.Count == 0 && p.Days < p.Ease ? sys.Fields.Soonest(p.Centre, Span) ?? 0 : 0;
+        if (most > 0 && room < grown + carried) { bool silo = grain > .55f * grown && stores.Count > 0; ideas.Add((silo ? "a silo" : "a granary", Of(b => .35f + 1.4f * b.Lean) * Math.Min(1.5f, most / (n * 1.6f * EntityBehaviorBody.Daily)) / (1 + soon / 4), 22, () => silo ? House(p, "silo", 3, 3, 3, 3) : House(p, "granary", 5, 4, 2, GameMath.Clamp(n / 2, 3, 6)))); }
         float walls = Of(b => b.Fear * 1.3f + Math.Min(.6f, threat * .06f)); if (!wall && pit && p.Pit != null) ideas.Add(("a wall", walls + .1f, 60, () => Round(p)));
         if (p.Smithy == null && sys.Metal.Known && p.Lodes.ContainsValue(Goods.Clay) && (p.Grit.Count > 0 || p.Lodes.ContainsValue(Goods.Ore))) ideas.Add(("a smithy", .7f * walls + (beds >= n ? .4f : .1f), 16, () => Works_(p)));
         // there is no starting on rock before there is anything to break it with
@@ -242,7 +248,7 @@ public class Places(ICoreServerAPI api, HearthfolkSystem sys)
     /// <summary>That many set out for it, if there is anywhere they could be coming from. How far off they start.</summary>
     public int Come(Place p, int come)
     {
-        if (Walkers(p) is not { } from) return 0; p.Came = Cal.TotalDays; p.Road ??= from; var new_ = sys.Arrive(from.ToVec3d(), come, from.dimension); int far = (int)Far(p.Centre, from.ToVec3d());
+        if (Walkers(p) is not { } from) return 0; p.Came = Cal.TotalDays; p.Road ??= from; var new_ = sys.Arrive(from.ToVec3d(), come, from.dimension, p.Centre); int far = (int)Far(p.Centre, from.ToVec3d());
         foreach (var e in new_) if (e.GetBehavior<EntityBehaviorBody>() is { } b) { b.Hearth = p.Centre; b.Home = p.Centre; b.Fear = (float)Rand.NextDouble() * .4f; } Say($"{new_.Count} more set out for the place at {p.Centre.X}, {p.Centre.Y}, {p.Centre.Z} from {far} blocks off (stored {p.Stock:0} for {p.People.Count})"); Arrived?.Invoke(new_); return far;
     }
     public Action<List<Entity>>? Arrived;

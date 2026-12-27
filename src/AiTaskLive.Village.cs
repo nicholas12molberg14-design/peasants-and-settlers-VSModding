@@ -27,7 +27,7 @@ public partial class AiTaskLive
         var have = new int[Goods.Kinds]; for (int k = 0; k < have.Length; k++) have[k] = Has(k); bool splits = Held.Any(t => t.Tool == EnumTool.Axe); int spare = splits ? have[Goods.Log] : 0; float fed = entity.GetBehavior<EntityBehaviorHunger>() is { } h ? h.Saturation / h.MaxSaturation : 1, heart = GameMath.Clamp(.1f + fed * 2.2f, .1f, 1); have[Goods.Stick] += Poles * spare;
         foreach (var w in place.Works.ToList())
         {
-            if (w.Finished) continue; Cell? can = null; double cd = 1e9; float all = 26 * heart * (1 - (w.Use == "hut" ? .3f : .75f) * place.Short) * w.Worth * (w.Ever ? .5f : 1); int short_ = 0;
+            if (w.Finished) continue; Cell? can = null; double cd = 1e9; float all = 26 * heart * (1 - (w.Use == "hut" ? .85f : .95f) * place.Short) * w.Worth * (w.Ever ? .5f : 1); int short_ = 0;
             foreach (var c in w.Ready(16 + place.People.Count, here))
             {
                 if (!Around.Free(c.Pos, entity.EntityId) || Hopeless(c.Pos)) continue; bool pays = true; if (c.Job == Job.Clear && !Breaks(world.BlockAccessor.GetBlock(c.Pos))) { place.Rock(); continue; } for (int k = 0; k < have.Length; k++) if (c.Bill[k] > have[k]) pays = false;

@@ -99,7 +99,7 @@ public partial class AiTaskLive : AiTaskBase
             else Offer(ref best, new(work.Cut ? "digging out" : "piling up steps", 60, stand.ToVec3d().Add(.5, 0, .5), 1.2f, work.Cut && Footing.Rock(work.At) ? 18 * body.Slow("quarrying") : 5, "gather", () => { if (Soft(earth ?? work.At) || work.Cut && Footing.Rock(work.At)) Footing.Do(work, earth); baffled = Footing.ShutIn(entity.Pos.AsBlockPos) ? 4 : 0; }, work.At));
         }
         // ---- food in hand
-        if (full < .8f && Pack.Where(s => FoodIn(s.Itemstack) > 0).OrderByDescending(s => Trust(s.Itemstack.Collectible.Code.ToString())).FirstOrDefault() is { } meal && Trust(meal.Itemstack.Collectible.Code.ToString()) is > 0 and var sure && (sure == 1 || (entity.GetBehavior<EntityBehaviorHealth>()?.Health ?? 15) > 11 || full < .1f))
+        if (full < .8f && Pack.Where(s => FoodIn(s.Itemstack) > 0).OrderByDescending(s => Trust(s.Itemstack.Collectible.Code.ToString())).ThenBy(s => Surroundings.Lasts(s.Itemstack.Collectible)).FirstOrDefault() is { } meal && Trust(meal.Itemstack.Collectible.Code.ToString()) is > 0 and var sure && (sure == 1 || (entity.GetBehavior<EntityBehaviorHealth>()?.Health ?? 15) > 11 || full < .1f))
             Offer(ref best, new("eating", (1 - full) * (1 - full) * 70 * sure, here, 99, 1.6f, "eat", () => body.Eat(meal)));
 
         // ---- the fire: the one that is worth walking to
@@ -154,8 +154,8 @@ public partial class AiTaskLive : AiTaskBase
         // ---- what the land offers, each by what it is worth to me and how long it takes
         float have = full * (hunger?.MaxSaturation ?? 1500) + food + .8f * raw, lack = Math.Max(0, 1 - have / ((hunger?.MaxSaturation ?? 1500) + Reserve)), lying = 0, twigs = 0, needWood = Math.Max(0, 1 - (stocked + fuel) / Math.Max(60, wanted)), seen = Sight(dark);
         foreach (var e in world.GetEntitiesAround(here, 14, 5, e => e is EntityItem { Itemstack: not null })) { var s = ((EntityItem)e).Itemstack; lying += FuelIn(s); if (s.Collectible.Code.Path == "stick") twigs += s.StackSize; }
-        float ahead = place?.Short ?? 0; float foodWorth = Math.Max(lack * lack * .30f, ahead * .15f) + (full < .25f ? .2f : 0) + (place != null && place.Holds > place.Stock ? .05f * Math.Max(0, 1 - place.Stock / Places.Wish(place)) : 0), fuelWorth = needWood * chill * FuelValue, freshWorth = Math.Max(0, 1 - (stocked + fuel + lying) / Math.Max(60, wanted)) * chill * FuelValue; // wood already lying about is wood nobody has to cut
-         bool foodAbout = false, woodAbout = false; BlockPos? near = null, bushy = null; float slips = 0; Gives gives = default; float bw = 0;
+        float ahead = place?.Short ?? 0; float foodWorth = Math.Max(lack * lack * .30f, ahead * 1f) + (full < .25f ? .2f : 0) + (place != null && place.Holds > place.Stock ? .05f * Math.Max(0, 1 - place.Stock / Places.Wish(place)) : 0), fuelWorth = needWood * chill * FuelValue, freshWorth = Math.Max(0, 1 - (stocked + fuel + lying) / Math.Max(60, wanted)) * chill * FuelValue; // wood already lying about is wood nobody has to cut
+        bool foodAbout = false, woodAbout = false; BlockPos? near = null, bushy = null; float slips = 0; Gives gives = default; float bw = 0;
         var held = Held; var lacking = Tools.Kinds.Where(k => !held.Any(t => t.Tool == k.Kind)).ToList(); var would = new float[lacking.Count]; var stones = new (BlockPos? at, float time)[lacking.Count];
         float Good(in Gives g) => g.FoodCode == null ? 0 : g.Satiety * foodWorth * Trust(g.FoodCode);
         // in wet country the trees over a fire are what keeps it burning, and those they leave alone
@@ -189,6 +189,8 @@ public partial class AiTaskLive : AiTaskBase
             if (v <= bw || Out() || Around.Now(p, held, out _).Work <= 0) continue;
             bw = v; near = p; gives = Around.Now(p, held, out _);
         }
+        // what is under their feet comes before what is over the hill
+        if (place != null) Forage(ref best, place, here, foodWorth, Good(gives) > 0 ? bw : 0, dark);
         // ---- animals: the meat on one against the walk, the throws it takes to bring it down and the time to find the spear again
         foreach (var (e, meat) in Game.About(here, 34))
         {
@@ -244,8 +246,8 @@ public partial class AiTaskLive : AiTaskBase
         var home = lack > .7f && !(place?.Stock > 0) ? company ?? here : hearth ?? fire?.Pos.ToVec3d() ?? company ?? here; Vec3d? to = null;
         // some dry ground they can see from here, on this side of the water if there is any
         // The poorer the land about them, the farther they will go, and on ground with no way off it they will swim
-        float round = 99, poor = Math.Max(lack, .7f * ahead) * (foodAbout ? .35f : 1), wet = baffled > 3 || !foodAbout && !woodAbout ? .3f : 1; if (!foodAbout && lack > .3f) Around.Picked(here); for (int i = 0; i < 9; i++) { double a = world.Rand.NextDouble() * Math.PI * 2, r = 10 + world.Rand.NextDouble() * (14 + 70 * poor) * (poor > .3f ? 1 : 1 / (1 + .4 * baffled)); var t = home.AddCopy(Math.Cos(a) * r, 0, Math.Sin(a) * r); t.Y = ba.GetTerrainMapheightAt(t.AsBlockPos) + 1; if (Standable(ba, t.AsBlockPos) && !Hopeless(t.AsBlockPos) && 1 + wet * (Round(t) - 1) + (lack > .3f ? Around.Poor(t) * lack : 0) is var r_ && r_ < round) { to = t; round = r_; } }
-        if (to != null)         Offer(ref best, new("looking around", (.8f + Math.Max(lack, .7f * ahead) * (foodAbout ? 2 : 5) + (woodAbout ? 0 : needWood * chill * 2)) * (1 - .6f * dark) / round, to, 2, 2, "look", null, to.AsBlockPos) { Search = 5000 + (int)(1200 * round) });
+        float round = 99, poor = Math.Max(lack, .7f * ahead) * (foodAbout ? .35f : 1), wet = baffled > 3 || !foodAbout && !woodAbout ? .3f : 1; if (!foodAbout && lack > .3f) Around.Picked(here); for (int i = 0; i < 9; i++) { double a = world.Rand.NextDouble() * Math.PI * 2, r = 10 + world.Rand.NextDouble() * (14 + 70 * poor) * (poor > .3f ? 1 : 1 / (1 + .4 * baffled)); var t = ((i & 1) == 1 && dusk < .3f && poor > .2f && here.DistanceTo(home) < 110 ? here : home).AddCopy(Math.Cos(a) * r, 0, Math.Sin(a) * r); t.Y = ba.GetTerrainMapheightAt(t.AsBlockPos) + 1; if (Standable(ba, t.AsBlockPos) && !Hopeless(t.AsBlockPos) && 1 + wet * (Round(t) - 1) + (lack > .3f ? Around.Poor(t) * lack : 0) + (poor > .1f && place?.Been.Contains(((int)t.X >> 5, (int)t.Z >> 5)) == true ? 1.5f : 0) is var r_ && r_ < round) { to = t; round = r_; } }
+        if (to != null) Offer(ref best, new("looking around", (.8f + Math.Max(lack, .7f * ahead) * (foodAbout ? 2 : 5) + (woodAbout ? 0 : needWood * chill * 2)) * (1 - .6f * dark) / round, to, 2, 2, "look", null, to.AsBlockPos) { Search = 5000 + (int)(1200 * round) });
         // a fire they know is a reason to come back, the more so as it gets dark
         if (hearth != null && here.DistanceTo(hearth) is > 8 and var gone) Offer(ref best, new("going home", Math.Min(1, (float)gone / 30) * (1 + 10 * dusk) * (place?.Stock > 500 ? 1 : 1 - .75f * Math.Max(0, (body.Lean - .5f) * 2)), hearth, 5, 1, "look", null));
         // alone in the dark is worse than hungry
@@ -253,7 +255,7 @@ public partial class AiTaskLive : AiTaskBase
         return best;
     }
     // by day only somebody worn out lies down
-    float Sleepy(float dark) => body.Tired * body.Tired * (14 * body.Tired * body.Tired + 26 * dark);
+    float Sleepy(float dark) => body.Tired * body.Tired * (14 * body.Tired * body.Tired * body.Tired * body.Tired + 26 * dark);
     static float Sight(float dark) => 1 - .55f * dark;
     List<(BlockPos, Weathered)> Sleepers() => world.GetEntitiesAround(body.Hearth!.ToVec3d(), 90, 40, e => e.Alive && e.HasBehavior<EntityBehaviorBody>()).Select(e => e.GetBehavior<EntityBehaviorBody>()).Where(b => b.Bed != null && b.Hearth != null && b.Hearth.Equals(body.Hearth) && b.Bed.DistanceTo(b.Hearth) < 7).Select(b => (b.Bed!, b.Lately)).ToList();
     void Build(Part p)

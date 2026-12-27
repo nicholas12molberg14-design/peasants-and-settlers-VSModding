@@ -60,6 +60,16 @@ public partial class AiTaskLive
             Offer(ref best, new(what, want[good] * many * 6 / (2 * Walk(to.ToVec3d()) * Round(to.ToVec3d()) + many * secs), to.ToVec3d().Add(.5, good == Goods.Log ? 0 : 1, .5), 6, .5f, "look", null) { Search = 14000 });
         }
     }
+    /// <summary>A day's gathering, over where somebody has seen something to eat. How far it is worth going depends on how much there is and how much they can carry.</summary>
+    void Forage(ref Act? best, Place place, Vec3d here, float worth, float local, float dark)
+    {
+        if (worth <= 0 || world.Calendar.HourOfDay is < 5.5f or > 16.5f || dark > .4f) return; const float Load = 3500, PerSecond = 9; BlockPos? to = null; float bv = 0; foreach (var (at, food) in place.Larder.Values)
+        {
+            double d = Math.Sqrt((at.X - here.X) * (at.X - here.X) + (at.Z - here.Z) * (at.Z - here.Z)); if (d < 26 || !Around.Free(at, entity.EntityId) || Hopeless(at)) continue; float takes = Math.Min(food, Load); if (takes < 250) continue;
+            float v = worth * takes * 6 / (2 * (float)d / BlocksPerSecond + takes / PerSecond); if (v > bv) { bv = v; to = at; }
+        }
+        if (to != null && bv > 2 * local) Offer(ref best, new("going foraging", bv / Math.Max(1, .5f + .5f * Round(to.ToVec3d())), to.ToVec3d().Add(.5, 0, .5), 7, .5f, "look", null, to) { Search = 14000 });
+    }
     /// <summary>Sand and gravel hold a little of what the hills are made of. With a pan and patience it can be washed out.</summary>
     void Panning(ref Act? best, Place place, Vec3d here, float rate)
     {
