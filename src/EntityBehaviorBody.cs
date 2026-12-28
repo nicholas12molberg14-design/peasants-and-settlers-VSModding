@@ -133,6 +133,13 @@ public class EntityBehaviorBody(Entity entity) : EntityBehavior(entity)
         // three hours at that before it does harm, and then what it costs a player
         if (Warmth > 0) numb = 0; else if ((numb += h) > 3) entity.ReceiveDamage(new DamageSource { Source = EnumDamageSource.Weather, Type = EnumDamageType.Frost }, 2.4f * h);
     }
+    /// <summary>A spear that has flown and lies or sticks somewhere is spent. The game lets one that is stuck beside somebody strike them again and again.</summary>
+    public override void AfterInitialized(bool onFirstSpawn)
+    {
+        base.AfterInitialized(onFirstSpawn); if (entity.GetBehavior<EntityBehaviorHealth>() is not { } health) return;
+        health.onDamaged += (damage, by) => { if (by.SourceEntity is not IProjectile || !by.SourceEntity.Attributes.HasAttribute("folkThrown") || entity.World.ElapsedMilliseconds - by.SourceEntity.Attributes.GetLong("folkThrown") < Flight) return damage; AiTaskLive.Ends["touched a spent spear"] = AiTaskLive.Ends.GetValueOrDefault("touched a spent spear") + 1; return 0; };
+    }
+    const int Flight = 1500; // longer than any throw is in the air
     public override void OnEntityReceiveDamage(DamageSource s, ref float damage) { if (damage > 0 && s.Type != EnumDamageType.Heal) { LastHurt = s.Type.ToString().ToLowerInvariant() + (s.GetCauseEntity() is { } c ? " by " + c.Code.Path : ""); Asleep = false; if (s.Type == EnumDamageType.Gravity && damage > 2) HearthfolkSystem.Of(entity.World)?.Places.Fell(this); if (s.GetCauseEntity() is EntityAgent by && by != entity && !by.HasBehavior<EntityBehaviorBody>()) HearthfolkSystem.Of(entity.World)?.Places.Hurt(this, by, Math.Min(1, damage / 10)); } }
 
     /// <summary>Eats one of the stack, or only tastes it if they have never had it. If it does harm, everyone who can see it happen remembers.</summary>

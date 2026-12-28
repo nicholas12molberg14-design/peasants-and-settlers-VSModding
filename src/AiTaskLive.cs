@@ -33,7 +33,7 @@ public partial class AiTaskLive : AiTaskBase
     {
         if (act!.Reach >= 50 || act.Prey != null) return; if (strayed != null && entity.Pos.DistanceTo(strayed) > 45) { lost = 0; strayed = null; }
         // down a cave it takes no distance to be lost: the village may be right overhead
-        bool under = world.BlockAccessor.GetTerrainMapheightAt(entity.Pos.AsBlockPos) > entity.Pos.Y + 4;
+        bool under = Footing.Under(entity.Pos.AsBlockPos);
         if ((how is "no way there" or "took too long" || under && how.StartsWith("stuck")) && (under || entity.Pos.DistanceTo(act.At) > 25 && (Place is not { } p || p.Centre.DistanceTo(entity.Pos.AsBlockPos) > 40))) { if (lost++ == 0) strayed = entity.Pos.XYZ; }
     }
     void End(string how) { string k = last = act!.Name + ": " + how; Ends[k] = Ends.GetValueOrDefault(k) + 1; if (act.Name == "finding a way down") balked = how == "done" ? 0 : balked + 1; Stray(how); }

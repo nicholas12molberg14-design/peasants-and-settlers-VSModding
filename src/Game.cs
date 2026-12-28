@@ -95,7 +95,7 @@ public class Game(ICoreServerAPI api)
         double fall = (type.Server?.BehaviorsAsJsonObj.FirstOrDefault(b => b["code"].AsString() == "passivephysics")?["gravityFactor"].AsDouble(1) ?? 1) * GlobalFall / 60; aim.Y += .5 * fall * ticks * ticks;
         var d = aim.SubCopy(from); double flat = Math.Sqrt(d.X * d.X + d.Z * d.Z), stray = Stray(practice), yaw = Math.Atan2(d.X, d.Z) + Bell() * stray, pitch = Math.Atan2(d.Y, flat) + Bell() * stray;
         p.FiredBy = by; p.Damage = Hits(spear.Item); p.DamageTier = spear.Item.Attributes["damageTier"].AsInt(); p.ProjectileStack = spear; p.DropOnImpactChance = 1.1f; p.DamageStackOnImpact = true; p.Weight = .3f;
-        e.Pos.SetPosWithDimension(from); e.Pos.Dimension = by.Pos.Dimension; e.Pos.Motion.Set(Math.Sin(yaw) * Math.Cos(pitch) * Speed, Math.Sin(pitch) * Speed, Math.Cos(yaw) * Math.Cos(pitch) * Speed); e.World = api.World; p.PreInitialize(); api.World.SpawnPriorityEntity(e);
+        e.Pos.SetPosWithDimension(from); e.Pos.Dimension = by.Pos.Dimension; e.Pos.Motion.Set(Math.Sin(yaw) * Math.Cos(pitch) * Speed, Math.Sin(pitch) * Speed, Math.Cos(yaw) * Math.Cos(pitch) * Speed); e.World = api.World; e.Attributes.SetLong("folkThrown", api.World.ElapsedMilliseconds); p.PreInitialize(); api.World.SpawnPriorityEntity(e);
         api.World.PlaySoundAt(new AssetLocation("game:sounds/player/throw"), by, null, false, 8);
     }
     static double GlobalFall => Vintagestory.API.Config.GlobalConstants.GravityPerSecond;

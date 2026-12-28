@@ -25,6 +25,13 @@ public class Watch : ModSystem
             api.WorldManager.LoadChunkColumnPriority(cx - 5, cz - 5, cx + 5, cz + 5, new ChunkLoadOptions { KeepLoaded = true, OnLoaded = () => api.Event.RegisterCallback(_ => Begin(sp), 3000) });
         });
     }
+    /// <summary>FOLK_FEET=n lets people throw a spear into the ground at their own feet, n times, and says what it cost them.</summary>
+    void Feet(int casts)
+    {
+        var spear = api.World.Items.First(i => i.Code?.Path == "spear-generic-flint"); var each = all.OfType<EntityAgent>().Where(e => e.Alive).Take(casts).ToList(); static float Health(Entity e) => e.GetBehavior<EntityBehaviorHealth>().Health; Dictionary<long, float> before = [];
+        api.Event.RegisterCallback(_ => { foreach (var e in each) { before[e.EntityId] = Health(e); HearthfolkSystem.Of(api.World)!.Game.Throw(e, new ItemStack(spear), e, 0); } }, 3000);
+        api.Event.RegisterCallback(_ => Say("feet: health lost " + string.Join(", ", each.Select(e => $"{before[e.EntityId] - Health(e):0.0}"))), 13000);
+    }
     /// <summary>FOLK_BRINK=n sets people down n times between a boar and a drop of six blocks or more, and counts who came to harm.</summary>
     void Brink(ICoreServerAPI api, List<Entity> all, int tries)
     {
@@ -196,7 +203,8 @@ public class Watch : ModSystem
         Say("food in reach: " + string.Join(", ", S.Things(at, 48, 0).Select(p => (b: api.World.BlockAccessor.GetBlock(p), p)).Select(x => (x.b.Code.Path, sat: Math.Max(S.Now(x.p, [], out _).Satiety, S.Now(x.p, [.. api.ModLoader.GetModSystem<HearthfolkSystem>().Tools.Kinds.Select(k => k.Tool)], out _).Satiety))).Where(x => x.sat > 0).GroupBy(x => x.Path).Select(x => $"{x.Count()} {x.Key} {x.Sum(y => y.sat):0}")));
         api.Event.RegisterCallback(_ => Say("animals within 60: " + string.Join(", ", api.World.GetEntitiesAround(at, 60, 40, e => e is EntityAgent && !all.Contains(e)).GroupBy(e => e.Code.Path).Select(g => $"{g.Count()} {g.Key}"))), 50000);
         // FOLK_DROP=x,y,z puts the first two of them down there, such as in a cave under a kept village, and says how they fare
-        if (Environment.GetEnvironmentVariable("FOLK_DROP") is { } drop) { var o = drop.Split(',').Select(int.Parse).ToArray(); var down = all.Where(e => e.Alive).Take(2).ToList(); foreach (var e in down) e.TeleportTo(at.AddCopy(o[0] + .5, o[1] + .1, o[2] + .5)); api.Event.RegisterGameTickListener(_ => { foreach (var e in down) Say($"drop: {e.GetName()} {e.GetBehavior<EntityBehaviorBody>().Doing} {e.Pos.X - at.X:0},{e.Pos.Y - at.Y:0},{e.Pos.Z - at.Z:0}, ground {api.World.BlockAccessor.GetTerrainMapheightAt(e.Pos.AsBlockPos) - e.Pos.Y:0} above"); }, 30000); }
+        if (Environment.GetEnvironmentVariable("FOLK_DROP") is { } drop) { var o = drop.Split(',').Select(int.Parse).ToArray(); var down = all.Where(e => e.Alive).Take(2).ToList(); foreach (var e in down) e.TeleportTo(at.AddCopy(o[0] + .5, o[1] + .1, o[2] + .5)); api.Event.RegisterGameTickListener(_ => { foreach (var e in down) Say($"drop: {e.GetName()} {e.GetBehavior<EntityBehaviorBody>().Doing} {e.Pos.X - at.X:0},{e.Pos.Y - at.Y:0},{e.Pos.Z - at.Z:0}, ground {api.World.BlockAccessor.GetTerrainMapheightAt(e.Pos.AsBlockPos) - e.Pos.Y:0} above, {(HearthfolkSystem.Of(api.World)!.Footing.ShutIn(e.Pos.AsBlockPos) ? "shut in" : "not shut in")}, way home {(e.GetBehavior<EntityBehaviorBody>().Hearth is not { } p ? "none" : HearthfolkSystem.Of(api.World)!.Footing.Homeward(e.Pos.AsBlockPos, p) is var h && h.on != null ? $"{h.on.X - at.X:0},{h.on.Y - at.Y:0},{h.on.Z - at.Z:0}" : h.none ? "none at all" : "not found")}"); }, 30000); }
+        if (Env("FOLK_FEET", 0) is > 0 and var casts) Feet((int)casts);
         if (Env("FOLK_BRINK", 0) is > 0 and var tries) Brink(api, all, (int)tries);
         // FOLK_GAME=hare-european-adult-male,... puts animals about, and a stone spear and knife in every hand, to watch the hunting by itself
         if (Environment.GetEnvironmentVariable("FOLK_GAME") is { } game)
