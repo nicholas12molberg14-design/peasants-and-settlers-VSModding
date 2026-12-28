@@ -303,7 +303,7 @@ public class Places(ICoreServerAPI api, HearthfolkSystem sys)
     /// <summary>When nothing more would ripen before the frost and the store won't carry them all, there is no use in everybody starving together a month before spring. A household or two at a time makes up its mind to go: those without a bed first, then the most frightened.</summary>
     void Thin(Place p)
     {
-        int n = p.People.Count; if (Cal.HourOfDay is < 7 or > 12 || Cal.TotalDays - p.Parted < .7) return; if (p.Whole > Yard.Now - 60000 || n < 5 || p.Cold > 14 || p.Carries >= .85f * n || Warmth(p) <= 0) return; p.Parted = Cal.TotalDays; int over = Math.Min(4, n - (int)Math.Max(3, p.Carries));
+        int n = p.People.Count; if (Cal.HourOfDay is < 7 or > 12 || Cal.TotalDays - p.Parted < .7) return; if (p.Whole > Yard.Now - 60000 || n < 5 || p.Cold > 14 || p.Carries >= .95f * n || Warmth(p) <= 0) return; p.Parted = Cal.TotalDays; int over = Math.Min(4, n - (int)Math.Max(3, p.Carries));
         foreach (var g in p.People.GroupBy(b => b.Kin).OrderBy(g => g.Count(b => p.Own.ContainsKey(b.Person)) / (float)g.Count()).ThenByDescending(g => g.Average(b => b.Fear)).ToList())
         {
             if (g.Count() > over) continue; if (Refuge(p, g.Count()) is not { } to) return; over -= g.Count(); foreach (var b in g) { b.Leaving = to; b.Home = null; p.Own.Remove(b.Person); } Say($"{string.Join(", ", g.Select(b => b.entity.GetName()))} will leave the place at {p.Centre.X}, {p.Centre.Y}, {p.Centre.Z}: what is put by carries {p.Carries:0.0} of {n} through the winter");
