@@ -110,7 +110,7 @@ public class Places(ICoreServerAPI api, HearthfolkSystem sys)
     {
         int n = p.People.Count, open = p.Works.Count(w => !w.Stands);
         double now = Cal.TotalDays; int beds = p.Houses.Sum(h => h.Beds.Count); var stores = p.Houses.Where(h => h.Boxes.Count > 0).ToList(); float grown = 0, grain = 0; foreach (var (pos, b) in sys.Fields.Growing) if (Far(p.Centre, pos.ToVec3d()) < Span) { float f = sys.Fields.Feeds(b); grown += f; if (b is BlockCrop && sys.Fields.Grain(b)) grain += f; }
-        float carried = p.People.Sum(b => b.entity.GetBehavior<EntityBehaviorVillagerInv>()?.Inventory.Where(s => !s.Empty).Sum(s => Surroundings.Eaten(s.Itemstack.Collectible) * s.StackSize) ?? 0), threat = p.Threat(now), room = p.Holds - p.Stock + stores.Where(s => !s.Stands).Sum(s => s.Boxes.Count * 40000f), most = p.Stock + grown + carried;
+        float carried = p.People.Sum(b => b.entity.GetBehavior<EntityBehaviorVillagerInv>()?.Inventory.Where(s => !s.Empty).Sum(s => Surroundings.Eaten(s.Itemstack.Collectible) * s.StackSize) ?? 0), threat = p.Threat(now), room = p.Holds - p.Stock + stores.Sum(s => s.Cells.Count(c => c.Job == Job.Put && !c.Done && s.Boxes.Contains(c.Pos)) * 40000f), most = p.Stock + grown + carried;
         bool pit = p.Works.Any(w => w is Pit), wall = p.Wall != null; var ideas = new List<(string what, float good, float hours, System.Func<string?> plan)>();
         float Of(System.Func<EntityBehaviorBody, float> f) => voices.Count == 0 ? 0 : voices.Average(f);
         float turn = Turning(p), cold = Of(b => (p.Own.ContainsKey(b.Person) ? .2f : 1) * GameMath.Clamp((21 - b.Night + turn) / 9, .25f, 1.6f)); if (beds < n) ideas.Add(("a hut", cold * Math.Min(1, (n - beds) / 4f + .4f), 30, () => Home(p, beds == 0 ? 2 : cold)));
