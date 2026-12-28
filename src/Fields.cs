@@ -121,7 +121,7 @@ public class Fields(ICoreServerAPI api)
     {
         long now = api.World.ElapsedMilliseconds; if (land.TryGetValue(hearth, out var l) && l.until > now) return l.plots; var found = new List<(Plot p, float s)>(); var wet = new HashSet<(int, int, int)>(); var tops = new Dictionary<(int, int), int>(); var p = new BlockPos(hearth.dimension);
         // once what lies near is all dug, they go further out for more
-        float rain = Ba.GetClimateAt(hearth, EnumGetClimateMode.WorldGenValues)?.Rainfall ?? .4f; for (int from = Clear, far = Far; far <= Farthest && found.Count < 160; from = far, far += 12)
+        float rain = Ba.GetClimateAt(hearth, EnumGetClimateMode.WorldGenValues)?.Rainfall ?? .4f; for (int from = Clear, far = Far; far <= Farthest && found.Count(f => !f.p.Tilled) < 80; from = far, far += 12)
         {
             for (int x = -far - 3; x <= far + 3; x++) for (int z = -far - 3; z <= far + 3; z++)
             {
@@ -137,7 +137,8 @@ public class Fields(ICoreServerAPI api)
         }
         // and every bed that was dug before and stands empty, wherever they dug it
         foreach (var up in ours) if (up.dimension == hearth.dimension && up.DistanceTo(hearth) is var way && way < 90 && !found.Any(f => f.p.Pos.Equals(up)) && Fit(up.DownCopy(), out bool dug, out var rest) && dug) { float moist = (Ba.GetBlockEntity(up.DownCopy()) as BlockEntityFarmland)?.MoistureLevel ?? .5f; found.Add((new(up.Copy(), true, Math.Max(.4f, moist), rest, Spring(up.DownCopy())), Rate(Math.Max(.4f, moist), rest.Max()) * 1.6f / (1 + way / 30))); }
-        var plots = found.OrderByDescending(f => f.s).Take(120).Select(f => f.p).ToList(); land[hearth.Copy()] = (now + 40000, plots); return plots;
+        // some of both: a worn-out bed that is dug already must not hide fresh ground
+        var plots = found.GroupBy(f => f.p.Tilled).SelectMany(g => g.OrderByDescending(f => f.s).Take(g.Key ? 100 : 60)).OrderByDescending(f => f.s).Select(f => f.p).ToList(); land[hearth.Copy()] = (now + 40000, plots); return plots;
     }
     readonly Dictionary<BlockPos, (long until, (BlockPos, float)? spot)> ponds = [];
     /// <summary>Where one block of water would do the beds of a village the most good, and how much food's worth of growing that is over the next days. The game wets a bed by how near water lies in the same layer of ground, up to three blocks off.</summary>
