@@ -244,12 +244,24 @@ public class Watch : ModSystem
         if (Env("FOLK_LEAP", 0) is > 0 and var leap && c.HourOfDay is > 1 and < 5 && c.TotalDays > leapt + .9) { int heads = Math.Max(1, P.All.Sum(p => p.People.Count)); if (leapt > 0) lately = GameMath.Clamp(used / heads, 700, 3000); used = 0; for (int i = 0; i < leap; i++) { c.Add(c.HoursPerDay); foreach (var p in P.All) if (Winter(p)) Eat(p); else Keep(p); } leapt = c.TotalDays; Say($"{leap} days go by: {c.PrettyDate()}, a head goes through {lately:0} a day, eaten {eaten:0} so far, went without {without:0}"); }
         // FOLK_SKIP=<days> lets the seasons run on without them, once, half way
         if (Env("FOLK_SKIP", 0) is > 0 and var days && !skipped && min > Env("FOLK_MINUTES", 5) / 2) { skipped = true; Say($"skipping {days} days"); c.Add(days * c.HoursPerDay); }
+        Say("  a day spent at it costs: " + Costs());
         foreach (var e in w.LoadedEntities.Values.Where(e => e.Alive && e.Code.Path.StartsWith("drifter") && e.Pos.DistanceTo(at) < 120)) Say($"  drifter at ({e.Pos.X - at.X:0},{e.Pos.Z - at.Z:0}) health {e.GetBehavior<EntityBehaviorHealth>()?.Health:0} doing {string.Join(" ", e.GetBehavior<EntityBehaviorTaskAI>()?.TaskManager.ActiveTasksBySlot.Where(t => t != null).Select(t => t.GetType().Name) ?? [])}"); Say($"  thinking: {AiTaskLive.Thoughts} times, {AiTaskLive.Took / Math.Max(1, AiTaskLive.Thoughts):0.00} ms each, {AiTaskLive.Took / Math.Max(1, w.ElapsedMilliseconds - start) * 100:0.0}% of a core"); Say("  way out: " + api.ModLoader.GetModSystem<HearthfolkSystem>().Footing.Tell(at)); Say("  ends: " + string.Join(", ", AiTaskLive.Ends.OrderByDescending(x => x.Value).Select(x => $"{x.Key} {x.Value}")));
         if (!stopping && (min >= Env("FOLK_MINUTES", 5) || all.All(e => !e.Alive))) { stopping = true; float sum = spent.Values.Sum(); Snap(); Say("time spent: " + string.Join(", ", spent.OrderByDescending(s => s.Value).Select(s => $"{s.Key} {100 * s.Value / sum:0}%"))); api.Server.ShutDown(); }
     }
     float eaten, without; // what a head went through on the last day that was lived
     float lately, used; readonly Dictionary<long, float> was = [];
-    void Burn() { foreach (var e in api.World.LoadedEntities.Values.Where(e => e.Alive && e.HasBehavior<EntityBehaviorBody>()).ToList()) if (e.GetBehavior<EntityBehaviorHunger>() is { } h) { if (was.TryGetValue(e.EntityId, out float w) && h.Saturation < w) used += w - h.Saturation; was[e.EntityId] = h.Saturation; } }
+    readonly Dictionary<string, (float food, double hours)> costs = []; double burnt = -1;
+    /// <summary>What people really use up, and what they are at while they do.</summary>
+    void Burn()
+    {
+        double now = api.World.Calendar.TotalHours, h = burnt < 0 ? 0 : Math.Min(1, now - burnt); burnt = now;
+        foreach (var e in api.World.LoadedEntities.Values.Where(e => e.Alive && e.HasBehavior<EntityBehaviorBody>()).ToList()) if (e.GetBehavior<EntityBehaviorHunger>() is { } hunger)
+        {
+            float gone = was.TryGetValue(e.EntityId, out float w) && hunger.Saturation < w ? w - hunger.Saturation : 0; used += gone; was[e.EntityId] = hunger.Saturation;
+            string doing = e.GetBehavior<EntityBehaviorBody>().Doing; var c = costs.GetValueOrDefault(doing); costs[doing] = (c.food + gone, c.hours + h);
+        }
+    }
+    string Costs() => string.Join(", ", costs.OrderByDescending(c => c.Value.hours).Take(14).Select(c => $"{c.Key} {c.Value.hours:0}h at {c.Value.food / Math.Max(.1, c.Value.hours) * 24:0}"));
     bool Winter(Place p) => api.ModLoader.GetModSystem<HearthfolkSystem>().Fields.Winter(p.Centre).starts <= 0;
     /// <summary>On a day the village stands still its food does too, for nobody was there to eat what goes off first.</summary>
     void Keep(Place p)
