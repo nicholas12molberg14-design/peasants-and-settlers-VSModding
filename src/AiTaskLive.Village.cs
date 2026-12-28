@@ -12,7 +12,7 @@ namespace Hearthfolk;
 /// <summary>What there is to do once somewhere has become a place: building it, filling its stores, sitting down together and standing watch. Each is weighed against everything else, the same as picking a berry.</summary>
 public partial class AiTaskLive
 {
-    Places Places => HearthfolkSystem.Of(world)!.Places; Place? Place => Places.At(body.Home) ?? Places.At(body.Hearth);
+    Places Places => HearthfolkSystem.Of(world)!.Places; Place? Place => body.Leaving != null ? null : Places.At(body.Home) ?? Places.At(body.Hearth);
     /// <summary>What one more of each kind of stuff would be worth to them, for the work that is waiting on it.</summary>
     readonly float[] want = new float[Goods.Kinds];
     /// <summary>With an axe a log is as good as so many poles.</summary>

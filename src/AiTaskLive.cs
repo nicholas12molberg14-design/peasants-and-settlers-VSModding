@@ -159,6 +159,9 @@ public partial class AiTaskLive : AiTaskBase
         if (full < .8f && Pack.Where(s => FoodIn(s.Itemstack) > 0).OrderByDescending(s => Trust(s.Itemstack.Collectible.Code.ToString())).ThenBy(s => Surroundings.Left(world, s)).FirstOrDefault() is { } meal && Trust(meal.Itemstack.Collectible.Code.ToString()) is > 0 and var sure && (sure == 1 || (entity.GetBehavior<EntityBehaviorHealth>()?.Health ?? 15) > 11 || full < .1f))
             Offer(ref best, new("eating", (1 - full) * (1 - full) * 70 * sure, here, 99, 1.6f, "eat", () => body.Eat(meal)));
 
+        // ---- off to somewhere that can feed them
+        if (body.Leaving is { } away) { if (here.DistanceTo(away.ToVec3d()) < 9) Places.Left(body); else if (Hopeless(away)) Places.Elsewhere(body); else if (dark < .4f) Offer(ref best, new("moving away", 50, away.ToVec3d().Add(.5, 0, .5), 6, .5f, "look", null) { Search = 14000 }); }
+
         // ---- the fire: the one that is worth walking to
         BlockEntityFirepit? fire = null; float fb = .02f, rain = Rain(here);
         foreach (var f in Around.Fires(here, 40, dim)) { float v = (f.IsBurning ? 3 : 1) * Lasts(f.Pos, rain) / (1 + Walk(f.Pos.ToVec3d()) / 12); if (v > fb) { fb = v; fire = f; } }
@@ -187,7 +190,7 @@ public partial class AiTaskLive : AiTaskBase
                 if (body.Tired > .25f) Offer(ref best, new("sleeping", Sleepy(dark) * 1.2f, spot, .7f, 600, "sleep", null) { Until = Woken });
             }
         }
-        else if (place == null && body.Hearth == null && Settling.Bound(entity.EntityId, here.AsBlockPos) is { } bound && !Hopeless(bound) && here.DistanceTo(bound.ToVec3d()) > 9) Offer(ref best, new("going to settle", 45, bound.ToVec3d().Add(.5, 0, .5), 6, .5f, "look", null) { Search = 14000 });
+        else if (place == null && body.Leaving == null && body.Hearth == null && Settling.Bound(entity.EntityId, here.AsBlockPos) is { } bound && !Hopeless(bound) && here.DistanceTo(bound.ToVec3d()) > 9) Offer(ref best, new("going to settle", 45, bound.ToVec3d().Add(.5, 0, .5), 6, .5f, "look", null) { Search = 14000 });
         else if (fuel >= 90 && needFire && HearthSpot(here) is { } pit) Offer(ref best, new("building a fire", 26 * chill, pit.ToVec3d().Add(.5, 0, .5), 2.2f, 6, "work", () => MakePit(pit), pit));
         if (body.Tired > .3f) Offer(ref best, new("sleeping", Sleepy(dark) * (body.Warmth > .4f ? .8f : .3f), here, 99, 600, "sleep", null) { Until = Woken });
 

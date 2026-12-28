@@ -54,7 +54,7 @@ Nobody follows a schedule. Whenever someone is free they compare everything in r
 | `src/Beasts.cs` | What there is to fear from an animal, read off the animal |
 | `src/Settling.cs` | Where a group that comes to stay puts its first fire |
 | `src/Fields.cs` | What can be planted, what it would give, and where it would do best |
-| `src/Places.cs` | Where people have settled, what they decide together, newcomers and worn paths |
+| `src/Places.cs` | Where people have settled, what they decide together, how many their food carries through winter, newcomers, those who leave, and worn paths |
 | `src/Works.cs` | What is being built and what is still to do: houses, the wall, the stone pit |
 | `src/Smithy.cs`, `src/AiTaskLive.Smithy.cs` | What stands in a smithy and what can be done with it; looking for clay and ore, panning, charcoal and casting |
 | `src/House.cs` | The one shape that huts, granaries, silos and halls all are |

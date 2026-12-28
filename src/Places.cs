@@ -25,6 +25,8 @@ public class Place(BlockPos centre)
     public float Days = 9, Ease = 12; public float Short => GameMath.Clamp(Math.Max(1 - Days / Ease, .7f * Bare * GameMath.Clamp(1.2f - Cold / 40, 0, 1)), 0, 1);
     /// <summary>What part of the coming winter nothing is there for yet, and how many days off it is.</summary>
     public float Bare, Cold = 99;
+    /// <summary>How many of them what they have, with what is in the ground, would carry through the winter and to the first crop after it.</summary>
+    public float Carries = 999; public double Parted = -99;
     /// <summary>Wild food anybody has seen, by the patch of ground it is on: the middle of it, and what a day's picking there would come to.</summary>
     public readonly Dictionary<(int, int), (BlockPos at, float food)> Larder = [];
     public float Stock, Holds; /* sticks, wood and the like lying in the stores */ public readonly int[] Stuff = new int[Goods.Kinds]; public long Counted = -99999999; public HashSet<BlockPos>? Walks; public double Walked = -99;
@@ -64,12 +66,12 @@ public class Places(ICoreServerAPI api, HearthfolkSystem sys)
     public void Tick()
     {
         var folk = api.World.LoadedEntities.Values.Where(e => e.Alive).Select(e => e.GetBehavior<EntityBehaviorBody>()).Where(b => b != null).ToList(); foreach (var p in All) p.People.Clear();
-        foreach (var b in folk) { if ((At(b.Home) ?? At(b.Hearth)) is not { } p) continue; p.People.Add(b);
+        foreach (var b in folk) { if (b.Leaving != null || (At(b.Home) ?? At(b.Hearth)) is not { } p) continue; p.People.Add(b);
             // what they have built holds them there, until it holds nothing to eat and they are starving
             if (b.Lean > .88f && p.Stock < 200) b.Home = null; else if (b.Home == null && b.Lean < .7f && p.Works.Count > 0) b.Home = p.Centre; }
         // three round one fire is the beginning of somewhere
-        foreach (var g in folk.Where(b => b.Hearth != null && At(b.Hearth) == null && At(b.Home) == null && b.Hearth.DistanceTo(b.entity.Pos.AsBlockPos) < 60).GroupBy(b => b.Hearth!.ToString()).Where(g => g.Count() >= 3)) { var p = new Place(g.First().Hearth!.Copy()) { Meet = Cal.TotalDays, Came = Cal.TotalDays }; p.People.AddRange(g); All.Add(p); break; }
-        foreach (var p in All) { if (p.People.Count > 0) Gather(p); Count(p); }
+        foreach (var g in folk.Where(b => b.Hearth != null && b.Leaving == null && At(b.Hearth) == null && At(b.Home) == null && b.Hearth.DistanceTo(b.entity.Pos.AsBlockPos) < 60).GroupBy(b => b.Hearth!.ToString()).Where(g => g.Count() >= 3)) { var p = new Place(g.First().Hearth!.Copy()) { Meet = Cal.TotalDays, Came = Cal.TotalDays }; p.People.AddRange(g); All.Add(p); break; }
+        foreach (var p in All) { if (p.People.Count > 0) Gather(p); Count(p); Thin(p); }
         double now = Cal.TotalHours; if (hour < 0) hour = now; if (now - hour >= 1) { hour = now; foreach (var p in All) { Newcomers(p); Somewhere(p); } sys.Paths.Fade(); }
     }
 
@@ -83,7 +85,7 @@ public class Places(ICoreServerAPI api, HearthfolkSystem sys)
         var ahead = Enumerable.Repeat(1f, (int)Cal.DaysPerYear).ToArray(); float Pour(float food, float from, float keeps) { float got = 0, left = food / daily; for (int d = (int)from; d < ahead.Length && d <= from + keeps && left > 0; d++) { float take = Math.Min(left, ahead[d]); ahead[d] -= take; left -= take; got += take; } return got; }
         p.Days = 0; foreach (var s in have.OrderBy(s => s.keeps)) p.Days += Pour(s.food, 0, s.keeps); foreach (var (f, days, keeps) in sys.Fields.Coming(p.Centre, Span).OrderBy(c => c.days + c.keeps).ToList()) Pour(f * .8f /* some always fails */, days, sys.Fields.Stays(p.Centre, days, keeps)); p.Ahead = ahead;
         // what has to last is the time until the ground gives something back: with nothing sown that is a whole growing season away, and a first harvest can be late or thin
-        var (starts, lasts) = sys.Fields.Winter(p.Centre); p.Cold = starts; p.Bare = lasts <= 0 ? 0 : ahead.Skip((int)starts).Take((int)lasts).DefaultIfEmpty(0).Average(); p.Ease = GameMath.Clamp((sys.Fields.Soonest(p.Centre, Span) ?? (starts < 9 ? starts + lasts + 9 : 9)) * 1.5f + 3, 5, 60);
+        var (starts, lasts) = sys.Fields.Winter(p.Centre); p.Cold = starts; p.Bare = lasts <= 0 ? 0 : ahead.Skip((int)starts).Take((int)lasts).DefaultIfEmpty(0).Average(); int until = Math.Min(ahead.Length, (int)(starts + lasts) + 9); p.Carries = lasts <= 0 || until <= (int)starts ? 999 : ahead.Skip((int)starts).Take(until - (int)starts).Sum(a => 1 - a) * daily / (EntityBehaviorBody.Wintering * (until - (int)starts)); p.Ease = GameMath.Clamp((sys.Fields.Soonest(p.Centre, Span) ?? (starts < 9 ? starts + lasts + 9 : 9)) * 1.5f + 3, 5, 60);
     }
     /// <summary>What they would like to have in the store: enough to last the rest of the cold, or until the next harvest.</summary>
     public float Wish(Place p) { var (starts, lasts) = sys.Fields.Winter(p.Centre); float days = starts < Cal.DaysPerYear * .4f ? Math.Max(13, lasts + 9 /* and until the first harvest after it */) : 13; return Math.Max(3, p.People.Count) * EntityBehaviorBody.Daily * days; }
@@ -296,13 +298,35 @@ public class Places(ICoreServerAPI api, HearthfolkSystem sys)
         if ((At(b.Home) ?? At(b.Hearth)) is { } p) { p.Alarm = Yard.Now; p.Attacks.Add(((float)by.Pos.X, (float)by.Pos.Z, Cal.TotalDays, how * 2)); if (p.Attacks.Count > 60) p.Attacks.RemoveAt(0); }
     }
 
+    // ---- those who go
+    /// <summary>When nothing more would ripen before the frost and the store won't carry them all, there is no use in everybody starving together a month before spring. A household or two at a time makes up its mind to go: those without a bed first, then the most frightened.</summary>
+    void Thin(Place p)
+    {
+        int n = p.People.Count; if (Cal.HourOfDay is < 7 or > 12 || Cal.TotalDays - p.Parted < .7) return; if (n < 5 || p.Cold > 14 || p.Carries >= .85f * n || Warmth(p) <= 0) return; p.Parted = Cal.TotalDays; int over = Math.Min(4, n - (int)Math.Max(3, p.Carries));
+        foreach (var g in p.People.GroupBy(b => b.Kin).OrderBy(g => g.Count(b => p.Own.ContainsKey(b.Person)) / (float)g.Count()).ThenByDescending(g => g.Average(b => b.Fear)).ToList())
+        {
+            if (g.Count() > over) continue; if (Refuge(p, g.Count()) is not { } to) return; over -= g.Count(); foreach (var b in g) { b.Leaving = to; b.Home = null; p.Own.Remove(b.Person); } Say($"{string.Join(", ", g.Select(b => b.entity.GetName()))} will leave the place at {p.Centre.X}, {p.Centre.Y}, {p.Centre.Z}: what is put by carries {p.Carries:0.0} of {n} through the winter");
+        }
+    }
+    float Warmth(Place p) => Yard.Ba.GetClimateAt(p.Centre, EnumGetClimateMode.NowValues)?.Temperature ?? 10;
+    /// <summary>The nearest village with food to spare for that many, or else back the way people come from.</summary>
+    BlockPos? Refuge(Place p, int many) => All.Where(o => o != p && o.People.Count > 0 && o.Centre.dimension == p.Centre.dimension && o.Carries >= o.People.Count + many).MinBy(o => o.Centre.DistanceTo(p.Centre))?.Centre ?? Walkers(p);
+    /// <summary>They have got there: taken in by the village they set out for, or gone from this country once nobody is by to see it.</summary>
+    public void Left(EntityBehaviorBody b)
+    {
+        if (All.FirstOrDefault(o => o.People.Count > 0 && b.Leaving != null && o.Centre.DistanceTo(b.Leaving) < 12) is { } o) { b.Leaving = null; b.Hearth = o.Centre; b.Home = o.Centre; return; }
+        if (api.World.AllOnlinePlayers.Any(u => u.Entity?.Pos.DistanceTo(b.entity.Pos) < 60)) return; Say($"{b.entity.GetName()} has left this country"); api.World.DespawnEntity(b.entity, new EntityDespawnData { Reason = EnumDespawnReason.Removed });
+    }
+    /// <summary>There is no getting there, so they try another way out.</summary>
+    public void Elsewhere(EntityBehaviorBody b) { if (At(b.Hearth) is { } p && Walkers(p) is { } to) b.Leaving = to; }
+
     // ---- newcomers
     /// <summary>Word gets about that somewhere has food to spare and a dry bed. People set off for it from out of sight and walk in.</summary>
     void Newcomers(Place p)
     {
         int n = p.People.Count; if (n == 0 || n >= 60 || Cal.HourOfDay is < 7 or > 15 || Cal.TotalDays - p.Came < 1.5) return; int beds = p.Houses.Where(h => h.Finished).Sum(h => h.Beds.Count);
-        float fed = p.People.Average(b => 1 - b.Lean), spare = p.Stock / (n * EntityBehaviorBody.Daily), chance = .09f * Math.Max(0, fed * 2 - .7f) * (n < 10 ? 1 : .6f) + .1f * Math.Min(3, spare / 4) + .08f * Math.Max(0, beds - n) / 4f; chance *= Math.Max(.25f, 1 - p.Threat(Cal.TotalDays) * .04f); chance *= GameMath.Clamp(p.Days / 5, .1f, 1); /* word gets about when there is nothing in the pot */ chance *= GameMath.Clamp(Math.Max(1 - 1.5f * p.Bare, (p.Cold - 25) / 25), .02f, 1); /* and nobody moves in for a hungry winter they have no time left to sow for */ chance *= GameMath.Clamp(Yard.Ba.GetClimateAt(p.Centre, EnumGetClimateMode.NowValues).Temperature / 10, 0, 1); /* nor does anybody set out on foot in a frost */ if (Rand.NextDouble() > chance) return;
-        Come(p, 1 + Rand.Next(Math.Min(3, 1 + (int)(spare / 3) + Math.Max(0, beds - n) / 2)));
+        float fed = p.People.Average(b => 1 - b.Lean), spare = p.Stock / (n * EntityBehaviorBody.Daily), chance = .09f * Math.Max(0, fed * 2 - .7f) * (n < 10 ? 1 : .6f) + .1f * Math.Min(3, spare / 4) + .08f * Math.Max(0, beds - n) / 4f; chance *= Math.Max(.25f, 1 - p.Threat(Cal.TotalDays) * .04f); chance *= GameMath.Clamp(p.Days / 5, .1f, 1); /* word gets about when there is nothing in the pot */ int room = (int)(p.Carries - n); if (room < 1) chance *= GameMath.Clamp((p.Cold - 25) / 25, 0, 1); /* and nobody is taken in for a hungry winter they have no time left to sow for */ chance *= GameMath.Clamp(Warmth(p) / 10, 0, 1); /* nor does anybody set out on foot in a frost */ if (Rand.NextDouble() > chance) return;
+        Come(p, Math.Min(p.Cold < 25 ? room : 9, 1 + Rand.Next(Math.Min(3, 1 + (int)(spare / 3) + Math.Max(0, beds - n) / 2))));
     }
     /// <summary>That many set out for it, if there is anywhere they could be coming from. How far off they start.</summary>
     public int Come(Place p, int come)

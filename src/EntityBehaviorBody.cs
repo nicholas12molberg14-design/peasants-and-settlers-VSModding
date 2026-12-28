@@ -25,6 +25,8 @@ public class EntityBehaviorBody(Entity entity) : EntityBehavior(entity)
     public BlockPos? Hearth { get => T.GetBlockPos("hearth"); set { if (value != null) T.SetBlockPos("hearth", value); } }
     /// <summary>The first fire of the place they count as theirs.</summary>
     public BlockPos? Home { get => T.GetBlockPos("home"); set { if (value != null) T.SetBlockPos("home", value); else { T.RemoveAttribute("homeX"); T.RemoveAttribute("homeY"); T.RemoveAttribute("homeZ"); T.RemoveAttribute("home"); } } }
+    /// <summary>Where they are off to for good, once they have made up their mind that the place they lived in can't feed them.</summary>
+    public BlockPos? Leaving { get => T.HasAttribute("leavingX") ? T.GetBlockPos("leaving") : null; set { if (value != null) T.SetBlockPos("leaving", value); else foreach (var c in "XYZ") T.RemoveAttribute("leaving" + c); } }
     /// <summary>Where they last sat or lay by a fire, how it felt there, and the wind and wet of the last days. This is what they build from.</summary>
     public BlockPos? Bed { get => T.GetBlockPos("bed"); set { if (value != null) T.SetBlockPos("bed", value); } }
     public float Night { get => T.GetFloat("night", 12); set => T.SetFloat("night", value); }
@@ -42,7 +44,10 @@ public class EntityBehaviorBody(Entity entity) : EntityBehavior(entity)
     double lay = -1;
     /// <summary>Tells any other mod that cares who slept where. Nothing here depends on somebody listening.</summary>
     /// <summary>What somebody who works gets through in a day, which is what the game asks of a player.</summary>
-    public const float Daily = 2200; bool plain;
+    public const float Daily = 2200;
+    /// <summary>What a day of winter takes out of the store for each: they sleep, sit indoors and walk to the store and back. Measured over a whole winter.</summary>
+    public const float Wintering = 1200;
+     bool plain;
     void Slept(double now)
     {
         if (Asleep) { if (lay < 0) lay = now; return; } if (lay < 0) return; var t = new TreeAttribute(); var p = entity.Pos.AsBlockPos;
