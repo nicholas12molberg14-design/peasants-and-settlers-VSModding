@@ -274,7 +274,7 @@ public partial class AiTaskLive : AiTaskBase
         }
         if (bushy != null) Offer(ref best, new("taking a cutting", slips, bushy.ToVec3d().Add(.5, 0, .5), 2.4f, 2.5f, "gather", () => { if (Pack.FirstOrDefault(s => s.Itemstack.Collectible.Tool == EnumTool.Knife) is { } blade) blade.Itemstack.Collectible.DamageItem(world, entity, blade); Fields.Cut(bushy); Sweep(bushy.ToVec3d().Add(.5, .5, .5)); }, bushy));
         // ---- seed in hand, and somewhere to put it. A bed is turned first, and sown when it has taken up water
-        int turned = plots.Count(q => q.Tilled); bool can = place?.People.Any(b => Live(b.entity)?.Pack.Any(s => s.Itemstack.Block is BlockWateringCan) == true) == true;
+        int turned = plots.Count(q => q.Tilled && !Hopeless(q.Pos)); bool can = place?.People.Any(b => Live(b.entity)?.Pack.Any(s => s.Itemstack.Block is BlockWateringCan) == true) == true;
         foreach (var slot in Pack.ToList())
         {
             if (Fields.Of(slot.Itemstack.Collectible) is not { } plant) continue; bool eaten = slot.Itemstack.Collectible.NutritionProps != null; Plot? spot = null; float sv = 0;

@@ -62,14 +62,16 @@ public partial class AiTaskLive
     /// <summary>Earth for the walls comes from round the outside, off the high spots.</summary>
     BlockPos? Bank(Place p, Vec3d here)
     {
-        BlockPos? best = null; double bv = 1e9; double mine = Math.Atan2(here.Z - p.Centre.Z, here.X - p.Centre.X); for (int i = 0; i < 24; i++)
+        BlockPos? best = null; double bv = 1e9; double mine = Math.Atan2(here.Z - p.Centre.Z, here.X - p.Centre.X); for (int i = 0; i < 40; i++)
         {
-            double a = mine + (world.Rand.NextDouble() - .5) * (1 + i * .25), r = (p.Wall?.Reach((float)a) ?? 21) + 2.5 + world.Rand.NextDouble() * 1.8 + i / 6; int x = p.Centre.X + (int)(Math.Cos(a) * r), z = p.Centre.Z + (int)(Math.Sin(a) * r); var q = new BlockPos(x, Places.Yard.Ground(x, z, p.Centre.dimension), z, p.Centre.dimension); if (!Soft(q) || !Spare(p, q) || !Around.Free(q, entity.EntityId) || Hopeless(q) || Hopeless(q.UpCopy())) continue;
+            double a = mine + (world.Rand.NextDouble() - .5) * (1 + i * .25), r = (p.Wall?.Reach((float)a) ?? 21) + 2.5 + world.Rand.NextDouble() * 1.8 + i / 3; int x = p.Centre.X + (int)(Math.Cos(a) * r), z = p.Centre.Z + (int)(Math.Sin(a) * r); var q = new BlockPos(x, Places.Yard.Ground(x, z, p.Centre.dimension), z, p.Centre.dimension); if (!Soft(q) || !Spare(p, q) || !Around.Free(q, entity.EntityId) || Hopeless(q) || Hopeless(q.UpCopy())) continue;
             double v = q.DistanceTo(here.AsBlockPos); if (v < bv) { bv = v; best = q; }
         }
         return best;
     }
-    bool Spare(Place p, BlockPos q) { var ba = world.BlockAccessor; return ba.GetBlock(q).Code.Path.StartsWith("soil") && Footing.Stand(q.UpCopy()) && !Fields.Ours(q.UpCopy()) && !BlockFacing.HORIZONTALS.Any(f => ba.GetBlock(q.AddCopy(f), BlockLayersAccess.Fluid).Id != 0) /* that would only let the water in */ && !p.Works.Any(w => w.Over(q.X, q.Z, 1)) && BlockFacing.HORIZONTALS.All(f => Footing.Stand(q.AddCopy(f).Up()) || Footing.Stand(q.AddCopy(f))) /* only what stands as high as all that is round it, or higher: so the ground is taken down in steps that can be walked, and never dug into ditches with no way out */; }
+    /// <summary>Whatever gives earth when it is dug, such as the floor of a wood.</summary>
+    static bool Earthy(Block b) => b.BlockMaterial == EnumBlockMaterial.Soil && b.Drops is { Length: > 0 } drops && drops.Any(d => d.ResolvedItemstack is { } s && Goods.Of(s.Collectible) == Goods.Earth);
+    bool Spare(Place p, BlockPos q) { var ba = world.BlockAccessor; return Earthy(ba.GetBlock(q)) && Footing.Stand(q.UpCopy()) && !Fields.Ours(q.UpCopy()) && !BlockFacing.HORIZONTALS.Any(f => ba.GetBlock(q.AddCopy(f), BlockLayersAccess.Fluid).Id != 0) /* that would only let the water in */ && !p.Works.Any(w => w.Over(q.X, q.Z, 1)) && BlockFacing.HORIZONTALS.All(f => Footing.Stand(q.AddCopy(f).Up()) || Footing.Stand(q.AddCopy(f))) /* only what stands as high as all that is round it, or higher: so the ground is taken down in steps that can be walked, and never dug into ditches with no way out */; }
 
     /// <summary>What a meal out of the store is worth. The emptier the stomach the less any other work comes to, however much the village needs it: nobody hunts or fells well on two days without food.</summary>
     static float Craving(float full) => (1 - full) * (1 - full) * 55 / GameMath.Clamp(.1f + full * 2.2f, .1f, 1);
