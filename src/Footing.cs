@@ -77,16 +77,23 @@ public class Footing(ICoreAPI api)
     readonly List<(long until, BlockPos to, List<BlockPos> way)> ways = [];
     readonly List<(long until, List<BlockPos> way)> trails = []; readonly List<(long until, BlockPos at)> barred = [];
     /// <summary>A step that looked good and could not be taken. Whoever looks for a way home goes round it from now on.</summary>
-    public void Bar(BlockPos at) { long now = api.World.ElapsedMilliseconds; barred.RemoveAll(b => b.until <= now); barred.Add((now + 1800000, at.Copy())); trails.RemoveAll(t => t.way.Contains(at)); }
+    public void Bar(BlockPos at) { long now = api.World.ElapsedMilliseconds; barred.RemoveAll(b => b.until <= now); barred.Add((now + 1800000, at.Copy())); trails.RemoveAll(t => t.way.Contains(at)); nowhere.Clear(); }
     /// <summary>The way home for somebody who keeps failing to find it, however long and winding: a spot some paces further along it. Home itself when they are there. Null if there is none, and then they are cut off for good, or else the land was too wide to say.</summary>
     public (BlockPos? on, bool none) Homeward(BlockPos me, BlockPos centre, int ahead = 8)
     {
         if (Foot(me) is not { } at) return (null, false); if (Home?.Invoke(centre) is not { Count: > 0 } home) return (null, false); if (home.Contains(at)) return (at, false);
-        long now = api.World.ElapsedMilliseconds; trails.RemoveAll(t => t.until <= now); foreach (var t in trails) if (t.way.IndexOf(at) is >= 0 and var i) return (t.way[Math.Min(t.way.Count - 1, i + ahead)], false); // whoever comes the same way follows the same way
+        long now = api.World.ElapsedMilliseconds; trails.RemoveAll(t => t.until <= now); nowhere.RemoveAll(n => n.until <= now); BlockPos On(List<BlockPos> way, int i) => way[Math.Min(way.Count - 1, i + ahead)];
+        foreach (var t in trails) if (t.way.IndexOf(at) is >= 0 and var i) return (On(t.way, i), false); // whoever comes the same way follows the same way
+        foreach (var t in trails) for (int i = t.way.Count - 1; i >= 0; i--) if (Math.Abs(t.way[i].Y - at.Y) <= 1 && at.DistanceTo(t.way[i]) < 3) return (On(t.way, Math.Max(0, i - ahead)), false); // a pace or two beside it
+        foreach (var n in nowhere) if (n.at.Contains(at)) return (null, n.none);
+        if (now < rested) return (null, false); var clock = System.Diagnostics.Stopwatch.StartNew();
         var from = new Dictionary<BlockPos, BlockPos> { [at] = at }; var open = new Queue<BlockPos>(); open.Enqueue(at); BlockPos? there = null;
         while (open.Count > 0 && from.Count < 60000 && there == null) { var c = open.Dequeue(); foreach (var n in Steps(c)) if (Ba.GetChunkAtBlockPos(n) != null && !barred.Any(b => b.until > now && b.at.Equals(n)) && from.TryAdd(n, c)) { if (home.Contains(n)) { there = n; break; } open.Enqueue(n); } }
-        if (there == null) return (null, open.Count == 0); var way = new List<BlockPos>(); for (var c = there; ; c = from[c]) { way.Add(c); if (c.Equals(at)) break; } way.Reverse(); trails.Add((now + 600000, way)); return (way[Math.Min(way.Count - 1, ahead)], false);
+        rested = now + 30 * clock.ElapsedMilliseconds; // a long look round is not taken again at once, by anybody
+        if (there == null) { nowhere.Add((now + 600000, open.Count == 0, Flood(at, 4000, null, true))); return (null, open.Count == 0); }
+        var way = new List<BlockPos>(); for (var c = there; ; c = from[c]) { way.Add(c); if (c.Equals(at)) break; } way.Reverse(); trails.Add((now + 600000, way)); return (On(way, 0), false);
     }
+    readonly List<(long until, bool none, HashSet<BlockPos> at)> nowhere = []; long rested;
     BlockPos? goal;
     /// <summary>All the ground round here that can be walked to and back again without a climb or a drop.</summary>
     public HashSet<BlockPos> Ground(BlockPos from, int far)
