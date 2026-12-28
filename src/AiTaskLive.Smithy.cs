@@ -69,7 +69,9 @@ public partial class AiTaskLive
         {
             if (want[good] <= 0) continue; bool axe = good != Goods.Log || Held.Any(t => t.Tool == EnumTool.Axe); BlockPos? to = null; double bd = 1e9; double bt = 1e9; foreach (var l in place.Lodes) if (l.Value == good && !Hopeless(l.Key)) { double t = Trip(l.Key.ToVec3d()); if (t < bt) { bt = t; bd = l.Key.DistanceTo(here.AsBlockPos); to = l.Key; } }
             if (to == null) continue; if (!axe) { felling = want[good] * many * 6 / (Trip(to.ToVec3d()) + many * secs); continue; } if (bd < 30) { if (bd < 12 && (good == Goods.Log ? world.BlockAccessor.GetBlock(to) is not BlockLog : good == Goods.Reed ? world.BlockAccessor.GetBlock(to).Variant["state"] != "normal" : Goods.Lode(world.BlockAccessor.GetBlock(to), world) != good)) place.Lodes.Remove(to); continue; }
-            Offer(ref best, new(what, want[good] * many * 6 / (Trip(to.ToVec3d()) * Round(to.ToVec3d()) + many * secs), to.ToVec3d().Add(.5, good is Goods.Log or Goods.Reed ? 0 : 1, .5), 6, .5f, "look", null) { Search = 14000 });
+            // a trunk is nowhere to stand: they make for the ground beside it
+            var foot = to; if (good == Goods.Log && world.BlockAccessor.GetChunkAtBlockPos(to) != null) { foot = null; double fd = 1e9; for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++) for (int y = 1; y >= -4; y--) if (to.AddCopy(x, y, z) is var q && x * x + z * z + .3 * y * y is var d && d < fd && Footing.Stand(q)) { fd = d; foot = q; } if (foot == null) { place.Lodes.Remove(to); continue; } }
+            Offer(ref best, new(what, want[good] * many * 6 / (Trip(to.ToVec3d()) * Round(to.ToVec3d()) + many * secs), foot.ToVec3d().Add(.5, good is Goods.Log or Goods.Reed ? 0 : 1, .5), 6, .5f, "look", null) { Search = 14000 });
         }
     }
     /// <summary>A day's gathering, over where somebody has seen something to eat. How far it is worth going depends on how much there is and how much they can carry.</summary>
