@@ -97,6 +97,10 @@ public partial class AiTaskLive : AiTaskBase
     /// <summary>Seconds there and then home from there. Whoever has no home comes back to where they are.</summary>
     float Trip(Vec3d to) => abode == null ? 2 * Walk(to) : Walk(to) + (float)abode.DistanceTo(to) / BlocksPerSecond;
     Vec3d? abode;
+    /// <summary>Their bed, or a bit of floor, or if there is no getting to either the nearest house that has room.</summary>
+    BlockPos? Berth(Place p, Vec3d here) => (Places.Bed(p, body) ?? Places.Floor(p, body)) is { } own && !Hopeless(own) ? own : Places.Indoors(p, here.AsBlockPos, Hopeless);
+    /// <summary>Whether a spot is a room as the body knows it: closed in well enough to warm whoever is there, however cold it is outside.</summary>
+    bool Shut(BlockPos p) => (HearthfolkSystem.Of(world)?.Shelter.Enclosed(p) ?? 0) > .5f;
 
     Act? Choose()
     {
@@ -112,7 +116,10 @@ public partial class AiTaskLive : AiTaskBase
         // the pit has to be there still, and to be one the rain will spare
         Vec3d? hearth = body.Hearth is { } hp && hp.DistanceTo(here.AsBlockPos) < 150 && (ba.GetBlockEntity(hp) is BlockEntityFirepit { } hf ? hf.IsBurning || Lasts(hp, Rain(here)) > .3f : ba.GetChunkAtBlockPos(hp) == null) ? hp.ToVec3d().Add(.5, 0, .5) : null;
 
-        dangers = world.GetEntitiesAround(here, 32, 12, Bites); Array.Clear(want); var place = Place; if (place != null) News(place, here); abode = place != null ? place.Centre.ToVec3d().Add(.5, 0, .5) : null; Remember(place); if (place != null && place.Works.Count > 0 && body.Home != null) hearth = place.Centre.ToVec3d().Add(.5, 0, .5); Fight(ref best, here); if (Refuge() is { } safe) Offer(ref best, new(Refuge_, safe.DistanceTo(here) > 5 ? 1e4f : 55 /* they drop everything for it, so nothing may win over it */, safe, 3.5f, 3, "look", null));
+        dangers = world.GetEntitiesAround(here, 32, 12, Bites); Array.Clear(want); var place = Place; if (place != null) News(place, here); abode = place != null ? place.Centre.ToVec3d().Add(.5, 0, .5) : null; Remember(place); if (place != null && place.Works.Count > 0 && body.Home != null) hearth = place.Centre.ToVec3d().Add(.5, 0, .5);
+        // in the summer home is where the fire and the others are; once the air takes more out of them than their clothes keep in, it is where there are walls round them
+        if (place != null && (chilling ??= body.Outdoors()) < 0 && Berth(place, here) is { } berth) hearth = abode = berth.ToVec3d().Add(.5, 0, .5);
+        Fight(ref best, here); if (Refuge() is { } safe) Offer(ref best, new(Refuge_, safe.DistanceTo(here) > 5 ? 1e4f : 55 /* they drop everything for it, so nothing may win over it */, safe, 3.5f, 3, "look", null));
         // with something fierce about, night is no time to stay: off to where it isn't, on the side of home if it can be helped
         if (dark > .3f && !shut && dangers.FirstOrDefault(d => Beasts.Comes(d) is > 0 and var comes && Math.Abs(d.Pos.Y - here.Y) < 6 && d.Pos.DistanceTo(here) < comes + 10) is { } fierce)
         {
@@ -196,10 +203,10 @@ public partial class AiTaskLive : AiTaskBase
         {
             Forge(ref best, place, here, dark, GameMath.Clamp(.1f + full * 2.2f, .1f, 1) * (1 - .75f * place.Short)); Toil(ref best, place, here, dark); Stuff(ref best, place); Afar(ref best, place, here, dark); stickWorth = Math.Max(stickWorth, want[Goods.Stick]); strawWorth = Math.Max(strawWorth, want[Goods.Straw]); want[Goods.Stick] = stickWorth; want[Goods.Straw] = strawWorth; Store(ref best, place, full, food, raw); Talk(ref best, place); Watch(ref best, place, dark); Replant(ref best, place);
             // a dry bed with a roof over it, if it is warmer there than by the fire
-            if ((body.Tired > .3f || body.Warmth < .5f) && ((Places.Bed(place, body) ?? Places.Floor(place, body)) is { } own && !Hopeless(own) ? own : Places.Indoors(place, here.AsBlockPos, Hopeless)) is { } mine)
+            if ((body.Tired > .3f || body.Warmth < .85f) && Berth(place, here) is { } mine)
             {
-                var spot = mine.ToVec3d().Add(.5, 0, .5); float snug = body.FeltAt(spot); if (body.Tired > .3f) Offer(ref best, new("sleeping", Sleepy(dark) * (snug > 5 ? 1.45f : .7f), spot, .8f, 600, "sleep", null) { Until = Woken });
-                float shiver = 1 - body.Warmth; if (snug > 6 && snug > body.Felt + 1) Offer(ref best, new("warming up", shiver * shiver * 40, spot, .8f, 40, "sit", null)); // out of the wind, whether or not there is a fire
+                var spot = mine.ToVec3d().Add(.5, 0, .5); float snug = body.FeltAt(spot); bool walls = Shut(mine); if (body.Tired > .3f) Offer(ref best, new("sleeping", Sleepy(dark) * (snug > 5 || walls ? 1.45f : .7f), spot, .8f, 600, "sleep", null) { Until = Woken });
+                float shiver = 1 - body.Warmth; if (walls || snug > 6 && snug > body.Felt + 1) Offer(ref best, new("warming up", shiver * shiver * 40, spot, .8f, 40, "sit", null)); // out of the wind, whether or not there is a fire
             }
         }
 
@@ -329,7 +336,7 @@ public partial class AiTaskLive : AiTaskBase
         Use(p.Sticks, c => c == "stick"); Use(p.Straw, Craft.Straw);
     }
     // a nap is over when it is light and they are rested enough
-    bool Woken() => Place is { } p && world.ElapsedMilliseconds - p.Alarm < 9000 && p.Centre.DistanceTo(entity.Pos.AsBlockPos) < 45 && Mettle > .8f || body.Tired < .04f || body.Tired < (world.Calendar.HourOfDay > 11 ? .6f : .25f) /* a nap in the afternoon is a nap */ && world.Calendar.HourOfDay is > 5 and < 17.5f && world.Calendar.GetDayLightStrength(entity.Pos.AsBlockPos) > .5f || body.Warmth < .3f && body.Felt < 9 /* where it is warm, sleep is the best there is for it */ || (entity.GetBehavior<EntityBehaviorHunger>()?.Saturation ?? 999) < 60 && Food > 0;
+    bool Woken() => Place is { } p && world.ElapsedMilliseconds - p.Alarm < 9000 && p.Centre.DistanceTo(entity.Pos.AsBlockPos) < 45 && Mettle > .8f || body.Tired < .04f || body.Tired < (world.Calendar.HourOfDay > 11 ? .6f : .25f) /* a nap in the afternoon is a nap */ && world.Calendar.HourOfDay is > 5 and < 17.5f && world.Calendar.GetDayLightStrength(entity.Pos.AsBlockPos) > .5f || body.Warmth < .3f && body.Felt < 9 && !Shut(entity.Pos.AsBlockPos) /* where it is warm, sleep is the best there is for it */ || (entity.GetBehavior<EntityBehaviorHunger>()?.Saturation ?? 999) < 60 && Food > 0;
     static AiTaskLive? Live(Entity e) => e.GetBehavior<EntityBehaviorTaskAI>()?.TaskManager.GetTask<AiTaskLive>();
 
     // ---- places
