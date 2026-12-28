@@ -100,7 +100,11 @@ public partial class AiTaskLive : AiTaskBase
     float Trip(Vec3d to) => abode == null ? 2 * Walk(to) : Walk(to) + (float)abode.DistanceTo(to) / BlocksPerSecond;
     Vec3d? abode;
     /// <summary>Their bed, or a bit of floor, or if there is no getting to either the nearest house that has room.</summary>
-    BlockPos? Berth(Place p, Vec3d here) => (Places.Bed(p, body) ?? Places.Floor(p, body)) is { } own && !Barring(own) ? own : Places.Indoors(p, here.AsBlockPos, Barring);
+    BlockPos? Berth(Place p, Vec3d here)
+    {
+        var own = Places.Bed(p, body) ?? Places.Floor(p, body); if (own != null && Barring(own)) own = null; if (own != null && Shut(own)) return own;
+        return Places.Indoors(p, here.AsBlockPos, Barring) is { } other && (own == null || Shut(other)) ? other : own; // a bed that the wind gets at is no place for a frost, whoever's it is
+    }
     bool Barring(BlockPos q) => Hopeless(q) || Beyond(q);
     /// <summary>Whether a spot is a room as the body knows it: closed in well enough to warm whoever is there, however cold it is outside.</summary>
     bool Shut(BlockPos p) => (HearthfolkSystem.Of(world)?.Shelter.Enclosed(p) ?? 0) > .5f;
