@@ -29,7 +29,7 @@ public partial class AiTaskLive
         {
             if (w.Finished) continue; Cell? can = null; double cd = 1e9; float all = 26 * heart * (1 - (w.Use switch { "baskets" => .3f, "hut" => .9f, _ => .95f }) * place.Short) * (w is Baskets ? 9 : 1 /* a basket is a dozen poles' worth of work in one piece */) * w.Worth * (w.Ever ? .5f : 1);
             float Of(Cell c) => all * (w is not Baskets && w.Boxes.Contains(c.Pos) ? 8 : 1); // four walls keep nothing: it is the chests that a store is built for
-            foreach (var c in w.Ready(16 + place.People.Count, here))
+            foreach (var c in w.Ready(16 + place.People.Count, here).SelectMany(c => c.Or is { } or ? new[] { c, or } : [c]))
             {
                 if (!Around.Free(c.Pos, entity.EntityId) || Hopeless(c.Pos)) continue; bool pays = true; if (c.Job == Job.Clear && !Breaks(world.BlockAccessor.GetBlock(c.Pos))) { place.Rock(); continue; } for (int k = 0; k < have.Length; k++) if ((c.Sitting > 0 ? Math.Min(c.Bill[k], c.Sitting) : c.Bill[k]) > have[k]) pays = false;
                 if (pays) { double d = c.Pos.DistanceTo(here.AsBlockPos) * (1 + .02 * c.Seconds) * all / Of(c); if (d < cd) { cd = d; can = c; } }

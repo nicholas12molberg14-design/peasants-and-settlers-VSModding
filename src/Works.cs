@@ -32,7 +32,7 @@ public readonly record struct Bill(int Stick = 0, int Straw = 0, int Log = 0, in
 }
 /// <summary>Clear: something is in the way. Fill: the ground is too low. Frame, Cover: poles and weave, then thatch and daub. Lay: stone, in one go. Put: a thing with a use, such as a chest or a door.</summary>
 public enum Job : byte { Clear, Fill, Frame, Lay, Cover, Put }
-public class Cell(BlockPos pos, Job job, Bill bill, float seconds) { public readonly BlockPos Pos = pos; public readonly Job Job = job; public Bill Bill = bill; /* the least worth sitting down to, where it need not be done in one go */ public int Sitting; public readonly float Seconds = seconds; public bool Done; public Block? Sets; public string? Type; public float Turn; }
+public class Cell(BlockPos pos, Job job, Bill bill, float seconds) { public readonly BlockPos Pos = pos; public readonly Job Job = job; public Bill Bill = bill; /* the least worth sitting down to, where it need not be done in one go */ public int Sitting; public readonly float Seconds = seconds; public bool Done; public Block? Sets; public string? Type; public float Turn; /* what does as well here, for people who can come by that more easily */ public Cell? Or; }
 
 /// <summary>Something the people here have settled on making: where it stands and what is still to be done to it. What is done is read from the world, so whatever knocks a piece out makes work again.</summary>
 public abstract class Work(Yard yard, string spec)
@@ -55,7 +55,7 @@ public abstract class Work(Yard yard, string spec)
     bool IsDone(Cell c) => c.Job switch
     {
         Job.Clear => !Yard.Loose(c.Pos), Job.Fill => Yard.Solid(c.Pos) && Yard.Ba.GetBlock(c.Pos).BlockMaterial != EnumBlockMaterial.Leaves || Ours(c.Pos), Job.Frame => State(c.Pos) != 0,
-        Job.Put => Yard.Ba.GetBlock(c.Pos) is var b && b.Id != 0 && b.FirstCodePart() == c.Sets!.FirstCodePart(), _ => c.Sets != null ? Yard.Ba.GetBlock(c.Pos).Id == c.Sets.Id : State(c.Pos) is 2 or -1
+        Job.Put => Yard.Ba.GetBlock(c.Pos) is var b && b.Id != 0 && (b.FirstCodePart() == c.Sets!.FirstCodePart() || c.Or != null && IsDone(c.Or)), _ => c.Sets != null ? Yard.Ba.GetBlock(c.Pos).Id == c.Sets.Id : State(c.Pos) is 2 or -1
     };
     bool Ours(BlockPos p) => Yard.Ba.GetBlockEntity(p) is BlockEntityMicroBlock m && m.BlockName?.StartsWith(Name) == true || Cells.Any(k => k.Job is Job.Put or Job.Lay && k.Sets != null && k.Pos.Equals(p) && Yard.Ba.GetBlock(p).Id == k.Sets.Id);
 
@@ -182,7 +182,7 @@ public class Building : Work
         if (store)
         {
             var chest = yard.Find("chest-east") ?? yard.Find("stationarybasket-east")!; var crate = yard.Find("crate") ?? chest;
-            for (int y = 0, n = 0; y < Math.Min(3, Shape.High); y++) for (int z = D - 2; z >= D - 2; z--) for (int x = 1; x < W - 1 && n < boxes; x++, n++) { var p = P(x, y, z); Boxes.Add(p); Cells.Add(new(p, Job.Put, new(Log: 3), 14) { Sets = Use == "silo" ? crate : chest, Type = Use == "silo" ? "wood-" + Wood : "normal-generic", Turn = Turn * -GameMath.PIHALF }); }
+            for (int y = 0, n = 0; y < Math.Min(3, Shape.High); y++) for (int z = D - 2; z >= D - 2; z--) for (int x = 1; x < W - 1 && n < boxes; x++, n++) { var p = P(x, y, z); Boxes.Add(p); Cells.Add(new(p, Job.Put, new(Log: 3), 14) { Sets = Use == "silo" ? crate : chest, Type = Use == "silo" ? "wood-" + Wood : "normal-generic", Turn = Turn * -GameMath.PIHALF, Or = Use == "silo" || yard.Find("stationarybasket-east") is not { } woven ? null : new(p, Job.Put, new(Reed: Baskets.Tops), 12) { Sets = woven, Type = "reed", Turn = Turn * -GameMath.PIHALF, Sitting = 6 } }); }
             Cells.Add(new(Door, Job.Put, new(Log: 2), 14) { Sets = yard.Find("door-solid-" + Wood) ?? yard.Find("door-solid-oak"), Turn = Turn switch { 0 => 0, 1 => -GameMath.PIHALF, 2 => GameMath.PI, _ => GameMath.PIHALF } });
         }
         if (Shape.Look.Side == Side.Store && (yard.Find("stationarybasket-east") ?? yard.Find("chest-east")) is { } keep) for (int z = D - 2; z >= Math.Max(1, D - 3); z--) { var p = P(Shape.Look.Mirror ? 1 : W - 2, 0, z); Boxes.Add(p); Cells.Add(new(p, Job.Put, keep.Code.Path.StartsWith("chest") ? new(Log: 3) : new(Straw: 8), 10) { Sets = keep, Type = keep.Code.Path.StartsWith("chest") ? "normal-generic" : "reed", Turn = Turn * -GameMath.PIHALF }); }
