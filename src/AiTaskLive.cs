@@ -121,7 +121,7 @@ public partial class AiTaskLive : AiTaskBase
         if (place != null && (chilling ??= body.Outdoors()) < 0 && Berth(place, here) is { } berth) { hearth = abode = berth.ToVec3d().Add(.5, 0, .5); if (Shut(berth)) chill *= .2f; /* a fire outside is for cooking then, not what keeps them alive */ }
         Fight(ref best, here); if (Refuge() is { } safe) Offer(ref best, new(Refuge_, safe.DistanceTo(here) > 5 ? 1e4f : 55 /* they drop everything for it, so nothing may win over it */, safe, 3.5f, 3, "look", null));
         // with something fierce about, night is no time to stay: off to where it isn't, on the side of home if it can be helped
-        if (dark > .3f && !shut && dangers.FirstOrDefault(d => Beasts.Comes(d) is > 0 and var comes && Math.Abs(d.Pos.Y - here.Y) < 6 && d.Pos.DistanceTo(here) < comes + 10) is { } fierce)
+        if (dark > .3f && !shut && !Shut(here.AsBlockPos) && dangers.FirstOrDefault(d => Beasts.Comes(d) is > 0 and var comes && Math.Abs(d.Pos.Y - here.Y) < 6 && d.Pos.DistanceTo(here) < comes + 10) is { } fierce)
         {
             Vec3d? off = null; double bv = -1e9; for (int i = 0; i < 16; i++)
             {
