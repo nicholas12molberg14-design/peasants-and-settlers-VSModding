@@ -268,6 +268,17 @@ public class Places(ICoreServerAPI api, HearthfolkSystem sys)
         var free = p.Houses.Where(h => h.Stands).SelectMany(h => h.Beds).Where(q => !p.Own.ContainsValue(q)).ToList(); if (free.Count == 0) return null; var ours = p.Houses.Where(h => h.Shape.Look.For.Split(',').Contains(b.Kin)).SelectMany(h => h.Beds).Where(free.Contains).ToList(); if (ours.Count > 0) free = ours; return p.Own[b.Person] = free.MinBy(q => q.DistanceTo(b.entity.Pos.AsBlockPos))!;
     }
 
+    readonly Dictionary<string, (BlockPos at, Building house)> guests = [];
+    /// <summary>For whoever has no bed yet: a bit of floor under a roof, near as many others as may be, since a full house is a warm one.</summary>
+    public BlockPos? Floor(Place p, EntityBehaviorBody b)
+    {
+        if (guests.TryGetValue(b.Person, out var mine) && p.Works.Contains(mine.house) && sys.Footing.Stand(mine.at)) return mine.at;
+        var alive = p.People.Select(x => x.Person).ToHashSet(); int In(Building h) => h.Beds.Count(q => p.Own.ContainsValue(q)) + guests.Count(g => g.Value.house == h && alive.Contains(g.Key));
+        foreach (var h in p.Houses.Where(h => h.Stands).OrderByDescending(In).ThenBy(h => h.At.DistanceTo(p.Centre)))
+            for (int z = h.D - 2; z > 0; z--) for (int x = 1; x < h.W - 1; x++) if (h.P(x, 0, z) is var q && !h.Beds.Contains(q) && !h.Boxes.Contains(q) && !guests.Any(g => g.Value.at.Equals(q) && alive.Contains(g.Key)) && sys.Footing.Stand(q)) { guests[b.Person] = (q, h); return q; }
+        return null;
+    }
+
     // ---- frights
     public void Hurt(EntityBehaviorBody b, Entity by, float how)
     {

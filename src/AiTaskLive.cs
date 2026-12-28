@@ -187,7 +187,11 @@ public partial class AiTaskLive : AiTaskBase
         {
             Forge(ref best, place, here, dark, GameMath.Clamp(.1f + full * 2.2f, .1f, 1) * (1 - .75f * place.Short)); Toil(ref best, place, here, dark); Stuff(ref best, place); Afar(ref best, place, here, dark); stickWorth = Math.Max(stickWorth, want[Goods.Stick]); strawWorth = Math.Max(strawWorth, want[Goods.Straw]); want[Goods.Stick] = stickWorth; want[Goods.Straw] = strawWorth; Store(ref best, place, full, food, raw); Talk(ref best, place); Watch(ref best, place, dark); Replant(ref best, place);
             // a dry bed with a roof over it, if it is warmer there than by the fire
-            if (body.Tired > .3f && Places.Bed(place, body) is { } mine && !Hopeless(mine)) { var spot = mine.ToVec3d().Add(.5, 0, .5); Offer(ref best, new("sleeping", Sleepy(dark) * (body.FeltAt(spot) > 5 ? 1.45f : .7f), spot, .8f, 600, "sleep", null) { Until = Woken }); }
+            if ((body.Tired > .3f || body.Warmth < .5f) && (Places.Bed(place, body) ?? Places.Floor(place, body)) is { } mine && !Hopeless(mine))
+            {
+                var spot = mine.ToVec3d().Add(.5, 0, .5); float snug = body.FeltAt(spot); if (body.Tired > .3f) Offer(ref best, new("sleeping", Sleepy(dark) * (snug > 5 ? 1.45f : .7f), spot, .8f, 600, "sleep", null) { Until = Woken });
+                float shiver = 1 - body.Warmth; if (snug > 6 && snug > body.Felt + 1) Offer(ref best, new("warming up", shiver * shiver * 40, spot, .8f, 40, "sit", null)); // out of the wind, whether or not there is a fire
+            }
         }
 
         // ---- what the land offers, each by what it is worth to me and how long it takes
@@ -316,7 +320,7 @@ public partial class AiTaskLive : AiTaskBase
         Use(p.Sticks, c => c == "stick"); Use(p.Straw, Craft.Straw);
     }
     // a nap is over when it is light and they are rested enough
-    bool Woken() => Place is { } p && world.ElapsedMilliseconds - p.Alarm < 9000 && p.Centre.DistanceTo(entity.Pos.AsBlockPos) < 45 && Mettle > .8f || body.Tired < .04f || body.Tired < (world.Calendar.HourOfDay > 11 ? .6f : .25f) /* a nap in the afternoon is a nap */ && world.Calendar.HourOfDay is > 5 and < 17.5f && world.Calendar.GetDayLightStrength(entity.Pos.AsBlockPos) > .5f || body.Warmth < .3f || (entity.GetBehavior<EntityBehaviorHunger>()?.Saturation ?? 999) < 60 && Food > 0;
+    bool Woken() => Place is { } p && world.ElapsedMilliseconds - p.Alarm < 9000 && p.Centre.DistanceTo(entity.Pos.AsBlockPos) < 45 && Mettle > .8f || body.Tired < .04f || body.Tired < (world.Calendar.HourOfDay > 11 ? .6f : .25f) /* a nap in the afternoon is a nap */ && world.Calendar.HourOfDay is > 5 and < 17.5f && world.Calendar.GetDayLightStrength(entity.Pos.AsBlockPos) > .5f || body.Warmth < .3f && body.Felt < 9 /* where it is warm, sleep is the best there is for it */ || (entity.GetBehavior<EntityBehaviorHunger>()?.Saturation ?? 999) < 60 && Food > 0;
     static AiTaskLive? Live(Entity e) => e.GetBehavior<EntityBehaviorTaskAI>()?.TaskManager.GetTask<AiTaskLive>();
 
     // ---- places

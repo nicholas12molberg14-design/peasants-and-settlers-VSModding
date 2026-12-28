@@ -189,7 +189,7 @@ public class Building : Work
         if (Use == "hall") Fire = P(W / 2, 0, D / 2); Cells = Cells.OrderBy(c => c.Job).ThenBy(c => c.Job == Job.Clear ? -c.Pos.Y : c.Pos.Y).ToList();
     }
     bool Inner(int x) => Shape.Look.Mirror ? x == 1 : x == W - 2;
-    BlockPos P(int x, int y, int z) { var (ox, oz) = House.Out(x, z, Turn, W, D); return At.AddCopy(ox, y, oz); }
+    public BlockPos P(int x, int y, int z) { var (ox, oz) = House.Out(x, z, Turn, W, D); return At.AddCopy(ox, y, oz); }
     Stuff Of(BlockPos p, float x, float y, float z, bool covered) { float w = W * 16, d = D * 16; bool side = (Turn & 1) == 1; var (lx, lz) = House.Into((p.X - At.X) * 16 + x + .5f, (p.Z - At.Z) * 16 + z + .5f, Turn, side ? w : w, d); return Shape.At(lx, (p.Y - At.Y) * 16 + y + .5f, lz, covered); }
     bool Any(BlockPos p, bool covered) { int n = 0; for (int y = 0; y < 16; y += 2) for (int z = 1; z < 16; z += 2) for (int x = 0; x < 16; x += 2) if (Of(p, x, y, z, covered) != Stuff.None && ++n > 5) return true; return false; }
     public override Carving? Cut(BlockPos p, bool covered) { var c = new Carving(); int n = 0; for (int y = 0; y < 16; y++) for (int z = 0; z < 16; z++) for (int x = 0; x < 16; x++) if (Of(p, x, y, z, covered) is not Stuff.None and var s) { c.Box(x, y, z, x + 1, y + 1, z + 1, look(s)); n++; } return n > 0 ? c : null; }
