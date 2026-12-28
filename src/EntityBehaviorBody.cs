@@ -115,7 +115,7 @@ public class EntityBehaviorBody(Entity entity) : EntityBehavior(entity)
             LastHurt = "cold"; entity.ReceiveDamage(new DamageSource { Source = EnumDamageSource.Weather, Type = EnumDamageType.Frost }, h * (.5f + .12f * Math.Max(0, easy - Felt)));
         }
     }
-    public override void OnEntityReceiveDamage(DamageSource s, ref float damage) { if (damage > 0 && s.Type != EnumDamageType.Heal) { LastHurt = s.Type.ToString().ToLowerInvariant() + (s.GetCauseEntity() is { } c ? " by " + c.Code.Path : ""); Asleep = false; if (s.GetCauseEntity() is EntityAgent by && by != entity && !by.HasBehavior<EntityBehaviorBody>()) HearthfolkSystem.Of(entity.World)?.Places.Hurt(this, by, Math.Min(1, damage / 10)); } }
+    public override void OnEntityReceiveDamage(DamageSource s, ref float damage) { if (damage > 0 && s.Type != EnumDamageType.Heal) { LastHurt = s.Type.ToString().ToLowerInvariant() + (s.GetCauseEntity() is { } c ? " by " + c.Code.Path : ""); Asleep = false; if (s.Type == EnumDamageType.Gravity && damage > 2) HearthfolkSystem.Of(entity.World)?.Places.Fell(this); if (s.GetCauseEntity() is EntityAgent by && by != entity && !by.HasBehavior<EntityBehaviorBody>()) HearthfolkSystem.Of(entity.World)?.Places.Hurt(this, by, Math.Min(1, damage / 10)); } }
 
     /// <summary>Eats one of the stack, or only tastes it if they have never had it. If it does harm, everyone who can see it happen remembers.</summary>
     public bool Eat(ItemSlot slot)

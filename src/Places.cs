@@ -33,6 +33,8 @@ public class Place(BlockPos centre)
     public readonly Dictionary<long, double> Shooed = [];
     /// <summary>Where each fierce beast was last seen, how far it charges, and the hour that stops being news. Whoever meets one tells the rest.</summary>
     public readonly Dictionary<long, (Vec3d at, float comes, double until)> Lairs = [];
+    /// <summary>Where the ground opens under somebody's feet. One fell in, and the rest go round it.</summary>
+    public readonly List<Vec3d> Holes = [];
     /// <summary>The beast they have all gone out against, and until when.</summary>
     public (long id, long until) Quarry; /// <summary>The beasts they have gone out against and not brought down, and the hour that is forgotten.</summary>
     public readonly Dictionary<long, double> Beaten = [];
@@ -86,6 +88,12 @@ public class Places(ICoreServerAPI api, HearthfolkSystem sys)
     /// <summary>What they would like to have in the store: enough to last the rest of the cold, or until the next harvest.</summary>
     public float Wish(Place p) { var (starts, lasts) = sys.Fields.Winter(p.Centre); float days = starts < Cal.DaysPerYear * .4f ? Math.Max(13, lasts + 9 /* and until the first harvest after it */) : 13; return Math.Max(3, p.People.Count) * EntityBehaviorBody.Daily * days; }
 
+    /// <summary>Somebody has had a bad fall. If they went down a hole in the open ground, the others hear where it is.</summary>
+    public void Fell(EntityBehaviorBody who)
+    {
+        if (All.FirstOrDefault(p => p.People.Contains(who)) is not { } p) return; var at = who.entity.Pos.AsBlockPos; int top = 0; for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++) top = Math.Max(top, Yard.Ba.GetRainMapHeightAt(at.X + x, at.Z + z));
+        if (top - at.Y < 5 || p.Holes.Any(h => h.HorizontalSquareDistanceTo(at.X + .5, at.Z + .5) < 9)) return; p.Holes.Add(new(at.X + .5, top, at.Z + .5));
+    }
     // ---- coming together
     /// <summary>Whether tonight is an evening for it.</summary>
     public bool Meeting(Place p)

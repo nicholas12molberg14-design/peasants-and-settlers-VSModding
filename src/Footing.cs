@@ -84,7 +84,7 @@ public class Footing(ICoreAPI api)
         if (Foot(me) is not { } at) return (null, false); if (Home?.Invoke(centre) is not { Count: > 0 } home) return (null, false); if (home.Contains(at)) return (at, false);
         long now = api.World.ElapsedMilliseconds; trails.RemoveAll(t => t.until <= now); nowhere.RemoveAll(n => n.until <= now); BlockPos On(List<BlockPos> way, int i) => way[Math.Min(way.Count - 1, i + ahead)];
         foreach (var t in trails) if (t.way.IndexOf(at) is >= 0 and var i) return (On(t.way, i), false); // whoever comes the same way follows the same way
-        foreach (var t in trails) for (int i = t.way.Count - 1; i >= 0; i--) if (Math.Abs(t.way[i].Y - at.Y) <= 1 && at.DistanceTo(t.way[i]) < 3) return (On(t.way, Math.Max(0, i - ahead)), false); // a pace or two beside it
+        foreach (var t in trails) for (int i = t.way.Count - 1; i >= 0; i--) if (Math.Abs(t.way[i].Y - at.Y) <= 1 && at.DistanceTo(t.way[i]) < 3) return (On(t.way, at.DistanceTo(t.way[i]) < 2 ? i : Math.Max(0, i - ahead)), false); // a pace or two beside it
         foreach (var n in nowhere) if (n.at.Contains(at)) return (null, n.none);
         if (now < rested) return (null, false); var clock = System.Diagnostics.Stopwatch.StartNew();
         var from = new Dictionary<BlockPos, BlockPos> { [at] = at }; var open = new Queue<BlockPos>(); open.Enqueue(at); BlockPos? there = null;
