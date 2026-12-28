@@ -24,7 +24,7 @@ public record Plot(BlockPos Pos, bool Tilled, float Moist, float[] Left, float S
 /// <summary>The ground people work. There is no field plan: each person asks what one more plant would feed them later, and a field is what is left when many have asked. What grows, how long it takes and what kills it come from the game's own crops and bushes.</summary>
 public class Fields(ICoreServerAPI api)
 {
-    const string Key = HearthfolkSystem.Id + ".fields"; const int Far = 22, Farthest = 46, Clear = 6;
+    const string Key = HearthfolkSystem.Id + ".fields"; const int Far = 22, Farthest = 58, Clear = 6;
     Dictionary<CollectibleObject, Plant>? all; readonly HashSet<BlockPos> ours = [];
     IBlockAccessor Ba => api.World.BlockAccessor; IGameCalendar Cal => api.World.Calendar;
     public IReadOnlyDictionary<CollectibleObject, Plant> All => all ??= Find();
