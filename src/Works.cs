@@ -45,6 +45,8 @@ public abstract class Work(Yard yard, string spec)
     protected virtual bool Inside(BlockPos p) => false;
     public int Left { get { Look(); return left; } }
     public (int done, int all) Progress => (Cells.Count(c => c.Done), Cells.Count);
+    /// <summary>Good enough to live in or keep food in, even if a last bit of trim is wanting that nobody can get at.</summary>
+    public bool Stands => Finished || Ever || left <= Cells.Count / 12;
     void Look() { long now = Yard.Now; if (now - looked < 45000) return; looked = now; left = 0; foreach (var c in Cells) { c.Done = IsDone(c); if (!c.Done) left++; } Ever |= left == 0; }
     public void Again() => looked = -99999999;
     /// <summary>0 nothing, 1 frame, 2 finished, -1 something else in the way.</summary>

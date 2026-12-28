@@ -90,7 +90,7 @@ public class Places(ICoreServerAPI api, HearthfolkSystem sys)
     /// <summary>Whether tonight is an evening for it.</summary>
     public bool Meeting(Place p)
     {
-        if (p.People.Count < 3) return false; double d = Cal.TotalDays; bool idle = (p.Works.All(w => w.Ever || w.Finished) || p.Holds > 0 && p.Stock > .97f * p.Holds && !p.Works.Any(w => w.Use is "granary" or "silo" && !w.Finished && !w.Ever)) && d >= p.Meet - 1.4; return (d >= p.Meet || idle) && Cal.HourOfDay is > 18.2f and < 21.5f || idle && Cal.HourOfDay is > 6.5f and < 8.5f;
+        if (p.People.Count < 3) return false; double d = Cal.TotalDays; bool idle = (p.Works.All(w => w.Stands) || p.Holds > 0 && p.Stock > .97f * p.Holds && !p.Works.Any(w => w.Use is "granary" or "silo" && !w.Stands)) && d >= p.Meet - 1.4; return (d >= p.Meet || idle) && Cal.HourOfDay is > 18.2f and < 21.5f || idle && Cal.HourOfDay is > 6.5f and < 8.5f;
     }
     void Gather(Place p)
     {
@@ -100,9 +100,9 @@ public class Places(ICoreServerAPI api, HearthfolkSystem sys)
     /// <summary>Each speaks from what they have been through: cold nights, empty bellies, frights. What would do them all the most good for the work it takes is what they set about.</summary>
     void Settle(Place p, List<EntityBehaviorBody> voices)
     {
-        int n = p.People.Count, open = p.Works.Count(w => !w.Finished && !w.Ever);
+        int n = p.People.Count, open = p.Works.Count(w => !w.Stands);
         double now = Cal.TotalDays; int beds = p.Houses.Sum(h => h.Beds.Count); var stores = p.Houses.Where(h => h.Boxes.Count > 0).ToList(); float grown = 0, grain = 0; foreach (var (pos, b) in sys.Fields.Growing) if (Far(p.Centre, pos.ToVec3d()) < Span) { float f = sys.Fields.Feeds(b); grown += f; if (b is BlockCrop && sys.Fields.Grain(b)) grain += f; }
-        float carried = p.People.Sum(b => b.entity.GetBehavior<EntityBehaviorVillagerInv>()?.Inventory.Where(s => !s.Empty).Sum(s => Surroundings.Eaten(s.Itemstack.Collectible) * s.StackSize) ?? 0), threat = p.Threat(now), room = p.Holds - p.Stock + stores.Where(s => !s.Finished).Sum(s => s.Boxes.Count * 40000f), most = p.Stock + grown + carried;
+        float carried = p.People.Sum(b => b.entity.GetBehavior<EntityBehaviorVillagerInv>()?.Inventory.Where(s => !s.Empty).Sum(s => Surroundings.Eaten(s.Itemstack.Collectible) * s.StackSize) ?? 0), threat = p.Threat(now), room = p.Holds - p.Stock + stores.Where(s => !s.Stands).Sum(s => s.Boxes.Count * 40000f), most = p.Stock + grown + carried;
         bool pit = p.Works.Any(w => w is Pit), wall = p.Wall != null; var ideas = new List<(string what, float good, float hours, System.Func<string?> plan)>();
         float Of(System.Func<EntityBehaviorBody, float> f) => voices.Count == 0 ? 0 : voices.Average(f);
         float turn = Turning(p), cold = Of(b => (p.Own.ContainsKey(b.Person) ? .2f : 1) * GameMath.Clamp((21 - b.Night + turn) / 9, .25f, 1.6f)); if (beds < n) ideas.Add(("a hut", cold * Math.Min(1, (n - beds) / 4f + .4f), 30, () => Home(p, beds == 0 ? 2 : cold)));
@@ -116,8 +116,8 @@ public class Places(ICoreServerAPI api, HearthfolkSystem sys)
         if (!pit && p.Picks > 0) ideas.Add(("a stone pit", .6f * walls + (beds >= n ? .3f : .05f), 14, () => Dig(p)));
         if (n >= 10 && !p.Houses.Any(h => h.Use == "hall")) ideas.Add(("a hall", .5f, 45, () => House(p, "hall", 7, Math.Clamp(n / 2 + 3, 9, 13), 3, 0)));
         // what is half built is weighed again along with the rest, and left standing if something matters more now
-        float Need(Work w) => w.Use switch { "hut" => cold, "wall" => walls + .1f, "granary" or "silo" => hold, "pit" => .6f * walls + .3f, "smithy" => .7f * walls + .4f, _ => .5f }; foreach (var w in p.Works) if (!w.Finished && !w.Ever) w.Worth = GameMath.Clamp(.45f + Need(w), .5f, 1.9f);
-        if (open >= 1 + n / 7) { float most_ = p.Works.Where(w => !w.Finished && !w.Ever).Max(Need); ideas.RemoveAll(i => i.good < most_ * 1.3f || p.Works.Any(w => !w.Finished && !w.Ever && i.what.EndsWith(w.Use))); if (ideas.Count == 0) { Say($"{n} people talked it over and will finish what they have begun"); return; } }
+        float Need(Work w) => w.Use switch { "hut" => cold, "wall" => walls + .1f, "granary" or "silo" => hold, "pit" => .6f * walls + .3f, "smithy" => .7f * walls + .4f, _ => .5f }; foreach (var w in p.Works) if (!w.Stands) w.Worth = GameMath.Clamp(.45f + Need(w), .5f, 1.9f);
+        if (open >= 1 + n / 7) { float most_ = p.Works.Where(w => !w.Stands).Max(Need); ideas.RemoveAll(i => i.good < most_ * 1.3f || p.Works.Any(w => !w.Stands && i.what.EndsWith(w.Use))); if (ideas.Count == 0) { Say($"{n} people talked it over and will finish what they have begun"); return; } }
         foreach (var (what, good, hours, plan) in ideas.OrderByDescending(i => i.good / (i.hours + 12)))
         {
             if (good < .08f || plan() is not { } spec) continue; var w = Make(spec); w.Worth = GameMath.Clamp(.45f + good, .5f, 1.9f); p.Works.Add(w); p.Said = what;
@@ -256,7 +256,7 @@ public class Places(ICoreServerAPI api, HearthfolkSystem sys)
     public BlockPos? Bed(Place p, EntityBehaviorBody b)
     {
         if (p.Own.TryGetValue(b.Person, out var mine) && p.Houses.Any(h => h.Beds.Contains(mine))) return mine; var alive = p.People.Select(x => x.Person).ToHashSet(); foreach (var k in p.Own.Keys.Where(k => !alive.Contains(k)).ToList()) p.Own.Remove(k);
-        var free = p.Houses.Where(h => h.Ever || h.Finished).SelectMany(h => h.Beds).Where(q => !p.Own.ContainsValue(q)).ToList(); if (free.Count == 0) return null; var ours = p.Houses.Where(h => h.Shape.Look.For.Split(',').Contains(b.Kin)).SelectMany(h => h.Beds).Where(free.Contains).ToList(); if (ours.Count > 0) free = ours; return p.Own[b.Person] = free.MinBy(q => q.DistanceTo(b.entity.Pos.AsBlockPos))!;
+        var free = p.Houses.Where(h => h.Stands).SelectMany(h => h.Beds).Where(q => !p.Own.ContainsValue(q)).ToList(); if (free.Count == 0) return null; var ours = p.Houses.Where(h => h.Shape.Look.For.Split(',').Contains(b.Kin)).SelectMany(h => h.Beds).Where(free.Contains).ToList(); if (ours.Count > 0) free = ours; return p.Own[b.Person] = free.MinBy(q => q.DistanceTo(b.entity.Pos.AsBlockPos))!;
     }
 
     // ---- frights
