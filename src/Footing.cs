@@ -122,6 +122,14 @@ public class Footing(ICoreAPI api)
         return best;
     }
 
+    /// <summary>Hand over hand up a bank or out of a ditch: the nearest bit of their own village's ground no more than four blocks up and three away, with nothing over their head on the way. Null where there is none to reach.</summary>
+    public BlockPos? Clamber(BlockPos from)
+    {
+        if (Foot(from) is not { } me || Home?.Invoke(me) is not { Count: > 0 } home) return null; bool on = home.Contains(me); /* a wet ditch may look like a way out and not be one */ int up = 0; while (up < 4 && Open(me.UpCopy(up + 2))) up++;
+        BlockPos? best = null; double bd = 1e9; for (int x = -3; x <= 3; x++) for (int z = -3; z <= 3; z++) for (int y = -1; y <= up; y++) if (me.AddCopy(x, y, z) is var q && home.Contains(q) && (!on || y >= 2) && Room(q) && x * x + z * z + .5 * y * y is var d && d < bd) { bd = d; best = q; }
+        return best;
+    }
+
     /// <summary>The nearest spot within a couple of blocks that has room to stand and somewhere to go from there.</summary>
     public Vec3d? Elbow(Vec3d at, int dim)
     {
