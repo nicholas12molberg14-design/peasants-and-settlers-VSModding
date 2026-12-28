@@ -26,7 +26,8 @@ public class Place(BlockPos centre)
     /// <summary>What part of the coming winter nothing is there for yet, and how many days off it is.</summary>
     public float Bare, Cold = 99;
     /// <summary>How many of them what they have, with what is in the ground, would carry through the winter and to the first crop after it.</summary>
-    public float Carries = 999; public double Parted = -99;
+    public float Carries = 999; public double Parted = -99; /// <summary>Since when every store of theirs has been in sight of the game. Right after a world is loaded, or when a player walks up, some of the ground is still missing, and with it what lies in the chests there.</summary>
+    public long Whole = long.MaxValue;
     /// <summary>Wild food anybody has seen, by the patch of ground it is on: the middle of it, and what a day's picking there would come to.</summary>
     public readonly Dictionary<(int, int), (BlockPos at, float food)> Larder = [];
     public float Stock, Holds; /* sticks, wood and the like lying in the stores */ public readonly int[] Stuff = new int[Goods.Kinds]; public long Counted = -99999999; public HashSet<BlockPos>? Walks; public double Walked = -99;
@@ -79,7 +80,7 @@ public class Places(ICoreServerAPI api, HearthfolkSystem sys)
     public IEnumerable<BlockEntityContainer> Boxes(Place p) => p.Stores.SelectMany(s => s.Boxes).Select(b => Yard.Ba.GetBlockEntity(b)).OfType<BlockEntityContainer>();
     void Count(Place p)
     {
-        if (Yard.Now - p.Counted < 15000) return; p.Counted = Yard.Now; float food = 0, room = 0; Array.Clear(p.Stuff); foreach (var b in Boxes(p)) foreach (var s in b.Inventory) if (s.Empty) room += 32 * 90; else if (Goods.Of(s.Itemstack.Collectible) is >= 0 and var good) p.Stuff[good] += s.StackSize; else food += Surroundings.Eaten(s.Itemstack.Collectible) * s.StackSize; p.Stock = food; p.Holds = food + room;
+        if (Yard.Now - p.Counted < 15000) return; p.Counted = Yard.Now; if (!p.Stores.SelectMany(s => s.Boxes).All(b => Yard.Ba.GetChunkAtBlockPos(b) != null)) p.Whole = long.MaxValue; else if (p.Whole == long.MaxValue) p.Whole = Yard.Now; float food = 0, room = 0; Array.Clear(p.Stuff); foreach (var b in Boxes(p)) foreach (var s in b.Inventory) if (s.Empty) room += 32 * 90; else if (Goods.Of(s.Itemstack.Collectible) is >= 0 and var good) p.Stuff[good] += s.StackSize; else food += Surroundings.Eaten(s.Itemstack.Collectible) * s.StackSize; p.Stock = food; p.Holds = food + room;
         if (p.People.Count == 0) return; float daily = p.People.Count * EntityBehaviorBody.Daily; var have = Boxes(p).SelectMany(b => b.Inventory).Concat(p.People.SelectMany(b => b.entity.GetBehavior<EntityBehaviorVillagerInv>()?.Inventory ?? Enumerable.Empty<ItemSlot>())).Where(s => !s.Empty && Surroundings.Eaten(s.Itemstack.Collectible) > 0).Select(s => (food: Surroundings.Eaten(s.Itemstack.Collectible) * s.StackSize, keeps: s.Inventory is InventoryBase { ClassName: "villagerinv" } ? Surroundings.Left(api.World, s) / 24 : sys.Fields.Stays(p.Centre, 0, Surroundings.Left(api.World, s) / 24))).Append((food: p.People.Sum(b => b.entity.GetBehavior<EntityBehaviorHunger>()?.Saturation ?? 0), keeps: 9f)).ToList();
         // food feeds the days it is still good for, and what goes off first is eaten first
         var ahead = Enumerable.Repeat(1f, (int)Cal.DaysPerYear).ToArray(); float Pour(float food, float from, float keeps) { float got = 0, left = food / daily; for (int d = (int)from; d < ahead.Length && d <= from + keeps && left > 0; d++) { float take = Math.Min(left, ahead[d]); ahead[d] -= take; left -= take; got += take; } return got; }
@@ -302,7 +303,7 @@ public class Places(ICoreServerAPI api, HearthfolkSystem sys)
     /// <summary>When nothing more would ripen before the frost and the store won't carry them all, there is no use in everybody starving together a month before spring. A household or two at a time makes up its mind to go: those without a bed first, then the most frightened.</summary>
     void Thin(Place p)
     {
-        int n = p.People.Count; if (Cal.HourOfDay is < 7 or > 12 || Cal.TotalDays - p.Parted < .7) return; if (n < 5 || p.Cold > 14 || p.Carries >= .85f * n || Warmth(p) <= 0) return; p.Parted = Cal.TotalDays; int over = Math.Min(4, n - (int)Math.Max(3, p.Carries));
+        int n = p.People.Count; if (Cal.HourOfDay is < 7 or > 12 || Cal.TotalDays - p.Parted < .7) return; if (p.Whole > Yard.Now - 60000 || n < 5 || p.Cold > 14 || p.Carries >= .85f * n || Warmth(p) <= 0) return; p.Parted = Cal.TotalDays; int over = Math.Min(4, n - (int)Math.Max(3, p.Carries));
         foreach (var g in p.People.GroupBy(b => b.Kin).OrderBy(g => g.Count(b => p.Own.ContainsKey(b.Person)) / (float)g.Count()).ThenByDescending(g => g.Average(b => b.Fear)).ToList())
         {
             if (g.Count() > over) continue; if (Refuge(p, g.Count()) is not { } to) return; over -= g.Count(); foreach (var b in g) { b.Leaving = to; b.Home = null; p.Own.Remove(b.Person); } Say($"{string.Join(", ", g.Select(b => b.entity.GetName()))} will leave the place at {p.Centre.X}, {p.Centre.Y}, {p.Centre.Z}: what is put by carries {p.Carries:0.0} of {n} through the winter");
