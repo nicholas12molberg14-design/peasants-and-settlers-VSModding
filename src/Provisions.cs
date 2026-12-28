@@ -31,10 +31,10 @@ public class Provisions(ICoreServerAPI api, Fields fields)
     /// <summary>Whoever sets out asks first what grows there: something quick to eat soon, and what gives most for its time after that.</summary>
     (List<CollectibleObject> now, List<CollectibleObject> after) Seeds(BlockPos to)
     {
-        var good = fields.All.Where(p => p.Key is ItemPlantableSeed && p.Value.Food > 0).Select(p => (seed: p.Key, plant: p.Value, gives: fields.Yields(p.Value, to, .5f, 60))).Where(p => p.gives > 0).ToList(); if (good.Count == 0) return ([], []);
-        var quick = good.OrderBy(p => p.plant.Days).Take(2); var rich = good.OrderByDescending(p => p.gives / p.plant.Days).Take(2); var most = good.OrderByDescending(p => p.gives).Take(1); 
+        float Due((CollectibleObject seed, Plant plant, float gives) p) => fields.Due(p.plant, to, .5f, 60); var good = fields.All.Where(p => p.Key is ItemPlantableSeed && p.Value.Food > 0).Select(p => (seed: p.Key, plant: p.Value, gives: fields.Yields(p.Value, to, .5f, 60))).Where(p => p.gives > 0).ToList(); if (good.Count == 0) return ([], []);
+        var quick = good.OrderBy(Due).Take(2); var rich = good.OrderByDescending(p => p.gives / Due(p)).Take(2); var most = good.OrderByDescending(p => p.gives).Take(1); 
         // the beds are empty again when the first crop is in, and by then it is another season: something for that, and something that keeps through a winter
-        float next = good.Min(p => p.plant.Days) + 2; var then = fields.All.Where(p => p.Key is ItemPlantableSeed && p.Value.Food > 0).Select(p => (seed: p.Key, plant: p.Value, gives: fields.Yields(p.Value, to, .5f, 40, next))).Where(p => p.gives > 0).OrderByDescending(p => p.gives / p.plant.Days).ToList();
+        float next = good.Min(Due) + 2; var then = fields.All.Where(p => p.Key is ItemPlantableSeed && p.Value.Food > 0).Select(p => (seed: p.Key, plant: p.Value, gives: fields.Yields(p.Value, to, .5f, 40, next))).Where(p => p.gives > 0).OrderByDescending(p => p.gives / p.plant.Days).ToList();
         return (quick.Concat(rich).Concat(most).Select(p => p.seed).Distinct().ToList(), then.Take(1).Concat(then.Where(p => p.plant.Keeps > 60).Take(2)).Select(p => p.seed).Distinct().ToList());
     }
 }

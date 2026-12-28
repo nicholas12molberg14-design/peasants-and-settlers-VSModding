@@ -83,6 +83,12 @@ public partial class AiTaskLive
             float v = Heart * Fields.Feeds(crop) * Fields.Share(crop, 2) * Math.Max(Future, .5f * foodWorth) * (1 - f.MoistureLevel); thirsty++; all += v; if (left < Pour || !Around.Free(f.Pos, entity.EntityId) || Hopeless(f.Pos)) continue;
             v *= 6 * seen / (Walk(pos.ToVec3d()) + Pour + 1); if (v > bv) { bv = v; to = f; }
         }
+        // an empty bed is worth wetting before the seed goes in, by the days that saves
+        if (Pack.Select(s => Fields.Of(s.Itemstack.Collectible)).FirstOrDefault(p => p is { Tilled: true }) is { } next) foreach (var q in Fields.Land(place.Centre))
+        {
+            if (!q.Tilled || q.Spring > .1f || Fields.Damp(q.Pos) > Dry || Fields.Waiting(next, q, true) is var days && days <= 0 || ba.GetBlockEntity(q.Pos.DownCopy()) is not BlockEntityFarmland f) continue;
+            float v = Heart * next.Food * Math.Min(1, days / Math.Max(1, next.Days)) * Math.Max(Future, .5f * foodWorth); thirsty++; all += v; if (left < Pour || !Around.Free(f.Pos, entity.EntityId) || Hopeless(f.Pos)) continue; v *= 6 * seen / (Walk(q.Pos.ToVec3d()) + Pour + 1); if (v > bv) { bv = v; to = f; }
+        }
         if (thirsty == 0) return; if (to != null) { Offer(ref best, new("watering", bv, to.Pos.ToVec3d().Add(.5, 1, .5), 2.4f, Pour, "gather", () => { to.WaterFarmland(Pour); can.SetRemainingWateringSeconds(slot.Itemstack, left - Pour); slot.MarkDirty(); world.PlaySoundAt(new AssetLocation("game:sounds/effect/watering"), entity, null, true, 12); }, to.Pos)); return; }
         if (left >= Pour) return; BlockPos? well = null; double wd = 1e9; foreach (var l in place.Lodes) if (l.Value == Goods.Water && !Hopeless(l.Key) && l.Key.DistanceTo(here.AsBlockPos) is var d && d < wd) { wd = d; well = l.Key; }
         float full = Math.Min(thirsty, can.CapacitySeconds / Pour); if (well != null) Offer(ref best, new("fetching water", all / thirsty * full * 6 * seen / (2 * Walk(well.ToVec3d()) * Round(well.ToVec3d()) + full * (Pour + 2)), well.ToVec3d().Add(.5, 0, .5), 3.2f, 2, "gather", () => { can.SetRemainingWateringSeconds(slot.Itemstack, can.CapacitySeconds); slot.MarkDirty(); world.PlaySoundAt(new AssetLocation("game:sounds/block/water"), entity, null, true, 16); }) { Search = 9000 });
