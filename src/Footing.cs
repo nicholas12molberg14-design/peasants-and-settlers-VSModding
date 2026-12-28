@@ -20,7 +20,7 @@ public class Footing(ICoreAPI api)
 
     static bool Boxed(Cuboidf[]? b, float over) => b != null && b.Any(c => c.Y2 >= over);
     bool Open(BlockPos p) => Ba.GetBlock(p, BlockLayersAccess.Fluid).Id == 0 && !Boxed(Ba.GetBlock(p).GetCollisionBoxes(Ba, p), .2f);
-    bool Floor(BlockPos p) { if (Ba.GetBlock(p, BlockLayersAccess.Fluid).IsLiquid()) return true; var b = Ba.GetBlock(p).GetCollisionBoxes(Ba, p); return Boxed(b, .2f) && !Boxed(b, 1.05f); }
+    bool Floor(BlockPos p) { if (Ba.GetBlock(p, BlockLayersAccess.Fluid).Id != 0) return true; /* water to swim on, or the ice on it */ var b = Ba.GetBlock(p).GetCollisionBoxes(Ba, p); return Boxed(b, .2f) && !Boxed(b, 1.05f); }
     /// <summary>Somewhere to stand, or water to swim on.</summary>
     public bool Stand(BlockPos p) => !Headroom.Burns(Ba.GetBlock(p)) && Room(p);
     bool Room(BlockPos p) => Open(p) && Open(p.UpCopy()) && Floor(p.DownCopy());
@@ -98,7 +98,7 @@ public class Footing(ICoreAPI api)
     /// <summary>All the ground round here that can be walked to and back again without a climb or a drop.</summary>
     public HashSet<BlockPos> Ground(BlockPos from, int far)
     {
-        var all = new HashSet<BlockPos>(); if (Foot(from) is not { } at) return all; all.Add(at); var open = new Queue<BlockPos>(); open.Enqueue(at); while (open.Count > 0 && all.Count < 9000) { var c = open.Dequeue(); foreach (var n in Steps(c)) if (n.Y >= c.Y - 1 && Math.Abs(n.X - from.X) <= far && Math.Abs(n.Z - from.Z) <= far && Ba.GetBlock(n.DownCopy(), BlockLayersAccess.Fluid).Id == 0 && all.Add(n)) open.Enqueue(n); } return all;
+        var all = new HashSet<BlockPos>(); if (Foot(from) is not { } at) return all; all.Add(at); var open = new Queue<BlockPos>(); open.Enqueue(at); while (open.Count > 0 && all.Count < 9000) { var c = open.Dequeue(); foreach (var n in Steps(c)) if (n.Y >= c.Y - 1 && Math.Abs(n.X - from.X) <= far && Math.Abs(n.Z - from.Z) <= far && !Ba.GetBlock(n.DownCopy(), BlockLayersAccess.Fluid).IsLiquid() && all.Add(n)) open.Enqueue(n); } return all;
     }
     /// <summary>The spot somebody is standing on, which on a slab or a field is inside the block.</summary>
     BlockPos? Spot(BlockPos p) { for (int y = 1; y >= -2; y--) if (Room(p.UpCopy(y))) return p.UpCopy(y); return null; }
