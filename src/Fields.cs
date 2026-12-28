@@ -60,11 +60,19 @@ public class Fields(ICoreServerAPI api)
     readonly Dictionary<(Block, int, int, int), (float v, double until)> weather = [];
     const float Never = 999; FarmingConfig Rules => api.ModLoader.GetModSystem<ModSystemFarming>().Config;
     /// <summary>In how many days this would be ripe if it went into the ground there. Cold spring days, shade and poor ground all make it wait.</summary>
-    public float Due(Plant p, BlockPos at, float moist, float left, float sown = 0) => p.Tilled ? Ripens(at, sown, p.Days / Math.Max(.05f, Rate(moist, left - p.Takes / 2) * Sun(at))) : p.Days;
+    public float Due(Plant p, BlockPos at, float moist, float left, float sown = 0) => p.Tilled ? Ripens(at, sown, Grown(p, left, moist, moist, Sun(at))) : p.Days;
+    const float Rests = 1.7f; // what a day gives back of each thing plants eat, and a third of that for the one the crop is eating
+    /// <summary>How many warm days a crop needs in that ground. It eats at the end of every stage and the ground recovers a little during the next, so a light feeder gets through on poor ground where a greedy one all but stops.</summary>
+    static float Grown(Plant p, float left, float damp, float moist, float sun, int stage = 0)
+    {
+        int stages = Math.Max(1, (p.Sets as BlockCrop)?.CropProps.GrowthStages - 1 ?? 1); float all = 0, most = Math.Max(left, 25);
+        for (int i = stage; i < stages; i++) { float days = p.Days / stages / Math.Max(.05f, Rate(i == 0 ? damp : moist, left) * sun); all += days; left = Math.Max(0, Math.Min(most, left + days * Rests / 3) - p.Takes / stages); }
+        return all;
+    }
     /// <summary>In how many days this would be ripe from this bed, if it is so damp when the seed goes in. The game settles how long a crop takes over a stage when that stage begins, so seed put into earth that is still dry sits there for up to five times as long, whatever falls on it later.</summary>
     float From(Plant p, Plot at, float damp)
     {
-        float left = at.Left[(int)p.Eats] - p.Takes / 2, sun = Sun(at.Pos), first = 1f / Math.Max(1, (p.Sets as BlockCrop)?.CropProps.GrowthStages - 1 ?? 1); return Ripens(at.Pos, 0, p.Days * (first / Math.Max(.05f, Rate(damp, left) * sun) + (1 - first) / Math.Max(.05f, Rate(Math.Max(at.Moist, at.Spring), left) * sun)));
+        return Ripens(at.Pos, 0, Grown(p, at.Left[(int)p.Eats], damp, Math.Max(at.Moist, at.Spring), Sun(at.Pos)));
     }
     public float Damp(BlockPos up) => (Ba.GetBlockEntity(up.DownCopy()) as BlockEntityFarmland)?.MoistureLevel ?? 0;
     readonly Dictionary<BlockPos, double> dry = [];
@@ -90,12 +98,11 @@ public class Fields(ICoreServerAPI api)
     /// <summary>In how many days a crop that stands there will be ripe.</summary>
     float Left(BlockPos up, BlockCrop crop, Plant plant)
     {
-        float part = 1 - crop.CurrentCropStage / (float)crop.CropProps.GrowthStages, rate = Ba.GetBlockEntity(up.DownCopy()) is BlockEntityFarmland f ? Rate(Math.Max(.4f, f.MoistureLevel), f.Nutrients[(int)plant.Eats]) : 1; return Ripens(up, 0, plant.Days * part / Math.Max(.05f, rate * Sun(up)));
+        var f = Ba.GetBlockEntity(up.DownCopy()) as BlockEntityFarmland; float moist = Math.Max(.4f, f?.MoistureLevel ?? .7f); return Ripens(up, 0, Grown(plant, f?.Nutrients[(int)plant.Eats] ?? 50, moist, moist, Sun(up), crop.CurrentCropStage - 1));
     }
     /// <summary>All the meals this plant would give from now on, in food as good as in the hand. Nothing, if the cold or the heat would get it first.</summary>
     public float Yields(Plant p, BlockPos at, float moist, float left, float sown = 0)
     {
-        // it eats the ground as it grows, so poor ground slows it down further
         float days = Due(p, at, moist, left, sown); if (days >= Never) return 0; float good = Survives(p, at, days, sown); if (good <= 0) return 0;
         return good * p.Food * Later(days) / (p.Again > 0 ? 1 - Later(p.Again) : 1);
     }
