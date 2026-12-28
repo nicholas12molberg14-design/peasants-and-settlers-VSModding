@@ -59,7 +59,7 @@ public partial class AiTaskLive
         for (int k = 0; k < Goods.Kinds; k++) { int need = c.Bill[k]; foreach (var s in Pack.Where(s => Goods.Of(s.Itemstack.Collectible) == k).ToList()) { if (need <= 0) break; int n = Math.Min(need, s.StackSize); s.TakeOut(n); s.MarkDirty(); need -= n; } if (k == Goods.Stick && need > 0) foreach (var s in Pack.Where(s => Goods.Of(s.Itemstack.Collectible) == Goods.Log).ToList()) while (need > 0 && !s.Empty) { s.TakeOut(1); s.MarkDirty(); Wear(Pack.FirstOrDefault(t => t.Itemstack.Collectible.Tool == EnumTool.Axe)); need -= Poles; if (need < 0 && world.GetItem(new AssetLocation("game:stick")) is { } stick) { var left = new ItemStack(stick, -need); if (!entity.TryGiveItemStack(left) || left.StackSize > 0) world.SpawnItemEntity(left, entity.Pos.XYZ); } } }
         if (c.Job == Job.Clear) Sweep(c.Pos.ToVec3d().Add(.5, .5, .5)); body.Practise(Craft_(c.Job)); if (w.Finished) HearthfolkSystem.Of(world)!.Mod.Logger.Notification("{0} at {1} is finished", w.Name, w.At);
     }
-    /// <summary>Earth for the walls comes from a ditch round the outside, where a hole does some good.</summary>
+    /// <summary>Earth for the walls comes from round the outside, off the high spots.</summary>
     BlockPos? Bank(Place p, Vec3d here)
     {
         BlockPos? best = null; double bv = 1e9; double mine = Math.Atan2(here.Z - p.Centre.Z, here.X - p.Centre.X); for (int i = 0; i < 24; i++)
@@ -69,7 +69,7 @@ public partial class AiTaskLive
         }
         return best;
     }
-    bool Spare(Place p, BlockPos q) { var ba = world.BlockAccessor; return ba.GetBlock(q).Code.Path.StartsWith("soil") && Footing.Stand(q.UpCopy()) && !Fields.Ours(q.UpCopy()) && !BlockFacing.HORIZONTALS.Any(f => ba.GetBlock(q.AddCopy(f), BlockLayersAccess.Fluid).Id != 0) /* that would only let the water in */ && !p.Works.Any(w => w.Over(q.X, q.Z, 1)) && BlockFacing.HORIZONTALS.All(f => ba.GetBlock(q.AddCopy(f)).SideSolid[BlockFacing.UP.Index] || ba.GetBlock(q.AddCopy(f).Down()).SideSolid[BlockFacing.UP.Index]); }
+    bool Spare(Place p, BlockPos q) { var ba = world.BlockAccessor; return ba.GetBlock(q).Code.Path.StartsWith("soil") && Footing.Stand(q.UpCopy()) && !Fields.Ours(q.UpCopy()) && !BlockFacing.HORIZONTALS.Any(f => ba.GetBlock(q.AddCopy(f), BlockLayersAccess.Fluid).Id != 0) /* that would only let the water in */ && !p.Works.Any(w => w.Over(q.X, q.Z, 1)) && BlockFacing.HORIZONTALS.All(f => Footing.Stand(q.AddCopy(f).Up()) || Footing.Stand(q.AddCopy(f))) /* only what stands as high as all that is round it, or higher: so the ground is taken down in steps that can be walked, and never dug into ditches with no way out */; }
 
     /// <summary>What a meal out of the store is worth. The emptier the stomach the less any other work comes to, however much the village needs it: nobody hunts or fells well on two days without food.</summary>
     static float Craving(float full) => (1 - full) * (1 - full) * 55 / GameMath.Clamp(.1f + full * 2.2f, .1f, 1);
@@ -112,7 +112,7 @@ public partial class AiTaskLive
         {
             if (Hopeless(h.Step) || !h.Boxes.Any(b => world.BlockAccessor.GetBlockEntity(b) is BlockEntityContainer c && c.Inventory.Any(Edible))) continue; var at = h.Step.ToVec3d().Add(.5, 0, .5);
             // from a long way off they make for the village first, and look for the door when they can see it
-            if (entity.Pos.DistanceTo(at) > 40) { Offer(ref best, new("heading for the store", Craving(full) / (1 + Walk(at) / 60), place.Centre.ToVec3d().Add(.5, 0, .5), 9, .5f, "look", null) { Search = 14000 }); break; }
+            if (entity.Pos.DistanceTo(at) > Math.Max(40, place.Centre.ToVec3d().DistanceTo(at) + 10)) { Offer(ref best, new("heading for the store", Craving(full) / (1 + Walk(at) / 60), place.Centre.ToVec3d().Add(.5, 0, .5), 9, .5f, "look", null) { Search = 14000 }); break; }
             Offer(ref best, new("fetching food from the store", Craving(full) / (1 + Walk(at) / 20), at, 1.2f, 3, "gather", () => FetchFood(h))); break;
         }
     }

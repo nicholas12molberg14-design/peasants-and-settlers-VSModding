@@ -279,6 +279,14 @@ public class Places(ICoreServerAPI api, HearthfolkSystem sys)
         return null;
     }
 
+    /// <summary>The nearest floor under a roof that somebody can get to, whoever it belongs to. People who are cold are let in.</summary>
+    public BlockPos? Indoors(Place p, BlockPos from, System.Func<BlockPos, bool> bad)
+    {
+        foreach (var h in p.Houses.Where(h => h.Stands).OrderBy(h => h.At.DistanceTo(from)))
+            for (int z = h.D - 2; z > 0; z--) for (int x = 1; x < h.W - 1; x++) if (h.P(x, 0, z) is var q && !bad(q) && sys.Footing.Stand(q) && !p.People.Any(o => o.entity.Pos.AsBlockPos.Equals(q))) return q;
+        return null;
+    }
+
     // ---- frights
     public void Hurt(EntityBehaviorBody b, Entity by, float how)
     {

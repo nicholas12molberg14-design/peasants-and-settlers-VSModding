@@ -103,6 +103,13 @@ public class EntityBehaviorBody(Entity entity) : EntityBehavior(entity)
         return fire + walls + (1 - walls) * (GameMath.Clamp(t / 6, -6, 6) - wind);
     }
 
+    /// <summary>What an hour out of doors does to their warmth in the weather there is, in the same measure as <see cref="Warmth"/>. Never more than nothing.</summary>
+    public float Outdoors()
+    {
+        var p = entity.Pos.AsBlockPos; if (entity.World.BlockAccessor.GetClimateAt(p, EnumGetClimateMode.NowValues) is not { } c) return 0;
+        float t = c.Temperature + Worn() - Math.Max(0, T.GetFloat("soaked") - .1f) * 15 - entity.World.Config.GetString("bodyTemperatureResistance").ToFloat(); return Math.Min(0, GameMath.Clamp(t / 6, -6, 6)) / 4;
+    }
+
     double aired = -9;
     /// <summary>What they carry goes off by the game's own clock, as it does for a player. The game only winds that clock for players and for chests. What has rotted is thrown away.</summary>
     void Spoil()
