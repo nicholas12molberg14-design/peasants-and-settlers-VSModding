@@ -6,6 +6,7 @@ using Vintagestory.API.Common.Entities;
 using Vintagestory.API.Config;
 using Vintagestory.API.Datastructures;
 using Vintagestory.API.MathTools;
+using Vintagestory.API.Util;
 using Vintagestory.GameContent;
 
 namespace Hearthfolk;
@@ -84,9 +85,22 @@ public class EntityBehaviorBody(Entity entity) : EntityBehavior(entity)
     {
         var w = entity.World; var ba = w.BlockAccessor; var p = at.AsBlockPos; var c = ba.GetClimateAt(p, EnumGetClimateMode.NowValues); float t = c.Temperature; int dim = entity.Pos.Dimension;
         var sys = HearthfolkSystem.Of(w); if (sys != null) t -= sys.Shelter.Loss(p, Now(at));
-        float walls = sys?.Shelter.Enclosed(p) ?? 0; if (walls > 0 && t < 13) t += (13 - t) * .45f * walls; t += sys?.Around.Heat(at, dim) ?? 0; // thick walls give back by night what the day put in
+        float walls = sys?.Shelter.Enclosed(p) ?? 0; if (walls > 0 && t < 13) t += (13 - t) * walls; t += sys?.Around.Heat(at, dim) ?? 0; // thick walls give back by night what the day put in
         int close = w.GetEntitiesAround(at, 1.8f, 1.5f, e => e != entity && e.Alive && e is EntityAgent && e.Properties.Weight > 20).Length;
         return t + Math.Min(6, close * 2f) * (1 + .7f * walls);
+    }
+
+    float numb; static float worn = -1;
+    /// <summary>What a commoner starts out in, in degrees, by the game's own clothes.</summary>
+    float Worn() { if (worn < 0) { worn = 0; foreach (var c in new[] { "upperbody-commoner-shirt", "upperbodyover-commoner-coat", "lowerbody-commoner-trousers", "foot-commoner-boots", "hand-commoner-gloves" }) worn += entity.World.GetItem(new AssetLocation("game:clothes-" + c))?.Attributes?["warmth"].AsFloat() ?? 0; } return worn; }
+    /// <summary>Degrees an hour that the body warms or cools, by the rule the game has for a player: a closed room always warms, a fire does by how near it is, and outside it is the air, the clothes, the wind and how wet they are.</summary>
+    float Gain(float h)
+    {
+        var w = entity.World; var ba = w.BlockAccessor; var p = entity.Pos.AsBlockPos; if (HearthfolkSystem.Of(w) is not { } sys || ba.GetClimateAt(p, EnumGetClimateMode.NowValues) is not { } c) return 0; float walls = sys.Shelter.Enclosed(p), fire = 0; bool open = ba.GetRainMapHeightAt(p) <= p.Y; if (walls > .5f) walls = 1;
+        foreach (var f in sys.Around.Fires(entity.Pos.XYZ, 6, p.dimension)) fire += f.GetHeatStrength(w, f.Pos, p) * Math.Min(1, 9 / (8 + (float)Math.Pow(Math.Max(0, f.Pos.ToVec3d().Add(.5, .5, .5).SquareDistanceTo(entity.Pos.XYZ.Add(0, .9, 0)) - .5), walls > 0 ? .875 : 1.25)));
+        float wet = GameMath.Clamp(T.GetFloat("soaked") + (open ? c.Rainfall * .06f * (c.Temperature < -1 ? .05f : 1) : 0) + (entity.Swimming ? 1 : 0) - h * GameMath.Clamp(fire, 1, 2), 0, 1); T.SetFloat("soaked", wet);
+        float t = c.Temperature + Worn() - Math.Max(0, wet - .1f) * 15 - w.Config.GetString("bodyTemperatureResistance").ToFloat(), wind = Math.Max(0, ((float)ba.GetWindSpeedAt(p).Length() - .15f) * 2);
+        return fire + walls + (1 - walls) * (GameMath.Clamp(t / 6, -6, 6) - wind);
     }
 
     double aired = -9;
@@ -104,16 +118,13 @@ public class EntityBehaviorBody(Entity entity) : EntityBehavior(entity)
         if (!plain) { plain = true; entity.Stats.Remove("hungerrate", HearthfolkSystem.Id); } // earlier worlds had them eat less
         if (now - aired > 1) { aired = now; Spoil(); } _ = Person; Slept(now); if (entity.GetBehavior<EntityBehaviorHunger>() is { } hunger) Lean += (1 - hunger.Saturation / hunger.MaxSaturation - Lean) * Math.Min(1, h / 36); if (Fear > 0) Fear *= (float)Math.Exp(-h / 130);
         if (HearthfolkSystem.Of(entity.World)?.Paths is { } paths) { var under = entity.Pos.AsBlockPos.Down(); if (trod != null && !under.Equals(trod) && under.DistanceTo(trod) < 5) { paths.Step(under); if (under.DistanceTo(trod) > 1.8) paths.Step(new BlockPos((under.X + trod.X) / 2, (under.Y + trod.Y) / 2, (under.Z + trod.Z) / 2, under.dimension)); } trod = under; }
-        Felt = FeltAt(entity.Pos.XYZ); bool moving = (entity as EntityAgent)?.Controls.TriesToMove == true; bool idle = Asleep || Doing is null or "" or "warming-up" or "standing-guard" or "sitting-down-together" or "looking-around" or "eating" or "sleeping"; float easy = 9 - (moving ? 5 : idle ? 0 : 4); // work warms nearly as well as walking
-        Warmth += h * GameMath.Clamp((Felt - easy) / 55, -.5f, .45f);
+        Felt = FeltAt(entity.Pos.XYZ); float gain = Gain(h); if (gain is < -.5f or > 0) Warmth += h * gain * (gain > .5f ? 2 : 1) / 4;
         var n = Now(entity.Pos.XYZ); var l = Lately; float a = Math.Min(1, h / 18); if (!T.HasAttribute("wet")) a = 1; T.SetFloat("windx", l.WindX + (n.WindX - l.WindX) * a); T.SetFloat("windz", l.WindZ + (n.WindZ - l.WindZ) * a); T.SetFloat("wet", l.Wet + (n.Wet - l.Wet) * a);
         if (Resting) foreach (var e in entity.World.GetEntitiesAround(entity.Pos.XYZ, 6, 3, e => e != entity && e.Alive)) if (e.GetBehavior<EntityBehaviorBody>() is { } other) Tell(other);
         if (Resting) Night += (Felt - Night) * Math.Min(1, h / 5);
         Tired += Asleep ? -h / 7 : h / 17;
-        if (Warmth <= 0)
-        {
-            LastHurt = "cold"; entity.ReceiveDamage(new DamageSource { Source = EnumDamageSource.Weather, Type = EnumDamageType.Frost }, h * (.5f + .12f * Math.Max(0, easy - Felt)));
-        }
+        // three hours at that before it does harm, and then what it costs a player
+        if (Warmth > 0) numb = 0; else if ((numb += h) > 3) entity.ReceiveDamage(new DamageSource { Source = EnumDamageSource.Weather, Type = EnumDamageType.Frost }, 2.4f * h);
     }
     public override void OnEntityReceiveDamage(DamageSource s, ref float damage) { if (damage > 0 && s.Type != EnumDamageType.Heal) { LastHurt = s.Type.ToString().ToLowerInvariant() + (s.GetCauseEntity() is { } c ? " by " + c.Code.Path : ""); Asleep = false; if (s.Type == EnumDamageType.Gravity && damage > 2) HearthfolkSystem.Of(entity.World)?.Places.Fell(this); if (s.GetCauseEntity() is EntityAgent by && by != entity && !by.HasBehavior<EntityBehaviorBody>()) HearthfolkSystem.Of(entity.World)?.Places.Hurt(this, by, Math.Min(1, damage / 10)); } }
 
