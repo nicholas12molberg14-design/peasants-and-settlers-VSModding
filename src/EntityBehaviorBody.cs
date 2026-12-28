@@ -107,7 +107,7 @@ public class EntityBehaviorBody(Entity entity) : EntityBehavior(entity)
     public float Outdoors()
     {
         var p = entity.Pos.AsBlockPos; if (entity.World.BlockAccessor.GetClimateAt(p, EnumGetClimateMode.NowValues) is not { } c) return 0;
-        float t = c.Temperature + Worn() - Math.Max(0, T.GetFloat("soaked") - .1f) * 15 - entity.World.Config.GetString("bodyTemperatureResistance").ToFloat(); return Math.Min(0, GameMath.Clamp(t / 6, -6, 6)) / 4;
+        float t = c.Temperature + Worn() - Math.Max(0, T.GetFloat("soaked") - .1f) * 15 - entity.World.Config.GetString("bodyTemperatureResistance").ToFloat(); return Math.Min(0, GameMath.Clamp(t / 6, -6, 6) - Math.Max(0, ((float)entity.World.BlockAccessor.GetWindSpeedAt(p).Length() - .15f) * 2)) / 4;
     }
 
     double aired = -9;
