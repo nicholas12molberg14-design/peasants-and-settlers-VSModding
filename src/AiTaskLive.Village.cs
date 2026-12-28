@@ -88,7 +88,7 @@ public partial class AiTaskLive
         // an empty bed is worth wetting before the seed goes in, by the days that saves
         if (Pack.Select(s => Fields.Of(s.Itemstack.Collectible)).FirstOrDefault(p => p is { Tilled: true }) is { } next) foreach (var q in Fields.Land(place.Centre))
         {
-            if (!q.Tilled || q.Spring > .1f || Fields.Damp(q.Pos) > Dry || Fields.Waiting(next, q, true) is var days && days <= 0 || ba.GetBlockEntity(q.Pos.DownCopy()) is not BlockEntityFarmland f) continue;
+            if (!q.Tilled || Fields.Damp(q.Pos) > Dry || Fields.Waiting(next, q, true) is var days && days <= 0 || ba.GetBlockEntity(q.Pos.DownCopy()) is not BlockEntityFarmland f) continue;
             float v = Heart * next.Food * Math.Min(1, days / Math.Max(1, next.Days)) * Math.Max(Future, .5f * foodWorth); thirsty++; all += v; if (left < Pour || !Around.Free(f.Pos, entity.EntityId) || Hopeless(f.Pos)) continue; v *= 6 * seen / (Walk(q.Pos.ToVec3d()) + Pour + 1); if (v > bv) { bv = v; to = f; }
         }
         if (thirsty == 0) return; if (to != null) { Offer(ref best, new("watering", bv, to.Pos.ToVec3d().Add(.5, 1, .5), 2.4f, Pour, "gather", () => { to.WaterFarmland(Pour); can.SetRemainingWateringSeconds(slot.Itemstack, left - Pour); slot.MarkDirty(); world.PlaySoundAt(new AssetLocation("game:sounds/effect/watering"), entity, null, true, 12); }, to.Pos)); return; }

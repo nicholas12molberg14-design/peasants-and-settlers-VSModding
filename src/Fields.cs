@@ -61,14 +61,19 @@ public class Fields(ICoreServerAPI api)
     const float Never = 999; FarmingConfig Rules => api.ModLoader.GetModSystem<ModSystemFarming>().Config;
     /// <summary>In how many days this would be ripe if it went into the ground there. Cold spring days, shade and poor ground all make it wait.</summary>
     public float Due(Plant p, BlockPos at, float moist, float left, float sown = 0) => p.Tilled ? Ripens(at, sown, p.Days / Math.Max(.05f, Rate(moist, left - p.Takes / 2) * Sun(at))) : p.Days;
-    /// <summary>In how many days this would be ripe if it went into this bed just as it is. The game settles how long a crop takes over a stage when that stage begins, so seed put into earth that is still dry sits there for up to five times as long, whatever falls on it later.</summary>
-    float Now(Plant p, Plot at)
+    /// <summary>In how many days this would be ripe from this bed, if it is so damp when the seed goes in. The game settles how long a crop takes over a stage when that stage begins, so seed put into earth that is still dry sits there for up to five times as long, whatever falls on it later.</summary>
+    float From(Plant p, Plot at, float damp)
     {
-        float left = at.Left[(int)p.Eats] - p.Takes / 2, sun = Sun(at.Pos), first = 1f / Math.Max(1, (p.Sets as BlockCrop)?.CropProps.GrowthStages - 1 ?? 1); return Ripens(at.Pos, 0, p.Days * (first / Math.Max(.05f, Rate(Damp(at.Pos), left) * sun) + (1 - first) / Math.Max(.05f, Rate(Math.Max(at.Moist, at.Spring), left) * sun)));
+        float left = at.Left[(int)p.Eats] - p.Takes / 2, sun = Sun(at.Pos), first = 1f / Math.Max(1, (p.Sets as BlockCrop)?.CropProps.GrowthStages - 1 ?? 1); return Ripens(at.Pos, 0, p.Days * (first / Math.Max(.05f, Rate(damp, left) * sun) + (1 - first) / Math.Max(.05f, Rate(Math.Max(at.Moist, at.Spring), left) * sun)));
     }
     public float Damp(BlockPos up) => (Ba.GetBlockEntity(up.DownCopy()) as BlockEntityFarmland)?.MoistureLevel ?? 0;
-    /// <summary>How many days sooner this would be ripe if they let the bed take up water first: from a pond beside it within hours, from a can in half a day, or from the next rain. Less than nothing if they had better sow now.</summary>
-    public float Waiting(Plant p, Plot at, bool can) => !p.Tilled ? 0 : Now(p, at) - Due(p, at.Pos, can ? .7f : Math.Max(at.Moist, at.Spring), at.Left[(int)p.Eats]) - (at.Spring > .1f ? .17f : can ? .5f : 2.5f);
+    readonly Dictionary<BlockPos, double> dry = [];
+    /// <summary>How many days sooner this would be ripe if they let the bed take up water first: from a pond beside it within hours, from a can in half a day, or from the next rain. Less than nothing if they had better sow now. A bed that has waited for days with nobody coming by will likely wait as long again.</summary>
+    public float Waiting(Plant p, Plot at, bool can)
+    {
+        if (!p.Tilled) return 0; float damp = Damp(at.Pos), now = From(p, at, damp), waited = dry.TryGetValue(at.Pos, out double since) ? (float)(Cal.TotalDays - since) : 0; float By(float wet, float days) => wet <= damp ? 0 : now - From(p, at, wet) - Math.Max(days, waited);
+        float saves = Math.Max(By(at.Spring, .17f), Math.Max(can ? By(.7f, .5f) : 0, By(at.Moist, 2.5f))); if (saves > 0) dry.TryAdd(at.Pos.Copy(), Cal.TotalDays); return saves;
+    }
     /// <summary>The game's own rule for light: a crop grows slower in shade, and slower the farther it is below the level of the sea.</summary>
     float Sun(BlockPos up) => GameMath.Clamp(1 - (Rules.DelayGrowthBelowSunLight - (Ba.GetLightLevel(up, EnumLightLevelType.OnlySunLight) - Math.Max(0, api.World.SeaLevel - up.Y + 1))) * Rules.LossPerLevel, 0, 1);
     /// <summary>How many days it really takes to grow what needs that many warm ones, beginning so many days from now.</summary>
@@ -215,7 +220,7 @@ public class Fields(ICoreServerAPI api)
             if (!tilled || Ba.GetBlockEntity(soil) is not BlockEntityFarmland f || !f.TryPlant(plant.Sets, seed, by, new BlockSelection(soil, BlockFacing.UP, b))) return false;
         }
         else Ba.SetBlock(plant.Sets.Id, plot.Pos, seed.Itemstack);
-        api.World.PlaySoundAt(new AssetLocation("game:sounds/block/plant"), plot.Pos, .4); seed.TakeOut(1); seed.MarkDirty(); ours.Add(plot.Pos.Copy()); foreach (var l in land.Values) l.plots.RemoveAll(q => q.Pos.Equals(plot.Pos)); return true;
+        api.World.PlaySoundAt(new AssetLocation("game:sounds/block/plant"), plot.Pos, .4); dry.Remove(plot.Pos); seed.TakeOut(1); seed.MarkDirty(); ours.Add(plot.Pos.Copy()); foreach (var l in land.Values) l.plots.RemoveAll(q => q.Pos.Equals(plot.Pos)); return true;
     }
     /// <summary>A bush can spare one cutting a year, and it takes a blade.</summary>
     public CollectibleObject? Spares(BlockPos p, Block b) => b.GetBEBehavior<BEBehaviorFruitingBush>(p) is { } bush && Cal.TotalDays - bush.BState.LastCuttingTakenTotalDays >= Cal.DaysPerYear ? Cutting(b) : null;
