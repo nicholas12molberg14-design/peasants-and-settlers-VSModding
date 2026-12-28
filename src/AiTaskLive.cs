@@ -294,7 +294,7 @@ public partial class AiTaskLive : AiTaskBase
             float gain = would[k] - bw; if (gain <= 0) continue; var kind = lacking[k].Kind; string name = kind.ToString().ToLowerInvariant();
             if (Pack.Select(s => Strikes(kind, s.Itemstack.Collectible)).FirstOrDefault(m => m != null) is { } make) { if (sticks > 0) Offer(ref best, new($"making {("aeiou".Contains(name[0]) ? "an" : "a")} {name}", gain * 15 * 6 / Striking, here, 99, Striking, "work", () => Strike(make))); }
             else if (stones[k].at is { } st) Offer(ref best, new("finding a stone", gain * 15 * 6 / (Striking + stones[k].time), st.ToVec3d().Add(.5, 0, .5), 2.2f, 1.2f, "gather", () => Pick(st), st));
-            else if (place != null && dark < .4f && Flint(place, here) is { } flint) Offer(ref best, new("going for a stone", gain * 15 * 6 / (Striking + 2 * Walk(flint.ToVec3d())), flint.ToVec3d().Add(.5, 0, .5), 6, .5f, "look", null, flint) { Search = 14000 });
+            else if (place != null && dark < .4f && Flint(place, here, kind) is { } flint) Offer(ref best, new("going for a stone", gain * 15 * 6 / (Striking + 2 * Walk(flint.ToVec3d())), flint.ToVec3d().Add(.5, 0, .5), 6, .5f, "look", null, flint) { Search = 14000 });
         }
 
         // ---- a tool that got away from somebody

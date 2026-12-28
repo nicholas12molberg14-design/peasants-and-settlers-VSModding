@@ -53,12 +53,12 @@ public partial class AiTaskLive
     /// <summary>What they need and cannot see from here, but one of them has seen somewhere: clay, ore, a wood.</summary>
     /// <summary>What an axe would be worth for the trees they know of.</summary>
     float felling;
-    /// <summary>The nearest stone anybody has seen that an edge can be struck from.</summary>
-    BlockPos? Flint(Place place, Vec3d here)
+    /// <summary>The nearest stone anybody has seen that this kind of edge can be struck from. Most stones only crumble.</summary>
+    BlockPos? Flint(Place place, Vec3d here, EnumTool kind)
     {
         BlockPos? to = null; double bd = 1e9; foreach (var l in place.Lodes.Where(l => l.Value == Goods.Stone).ToList())
         {
-            double d = l.Key.DistanceTo(here.AsBlockPos); if (d < 12 && Around.Of(world.BlockAccessor.GetBlock(l.Key)).Stone == null) { place.Lodes.Remove(l.Key); continue; }
+            double d = l.Key.DistanceTo(here.AsBlockPos); if (world.BlockAccessor.GetChunkAtBlockPos(l.Key) != null) { var stone = Around.Of(world.BlockAccessor.GetBlock(l.Key)).Stone; if (stone == null) { if (d < 12) { place.Lodes.Remove(l.Key); continue; } } else if (Strikes(kind, stone) == null) continue; }
             if (d < bd && d > 20 && Around.Free(l.Key, entity.EntityId) && !Hopeless(l.Key)) { bd = d; to = l.Key; }
         }
         return to;
