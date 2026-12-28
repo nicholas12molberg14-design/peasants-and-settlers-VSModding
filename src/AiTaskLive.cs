@@ -118,7 +118,7 @@ public partial class AiTaskLive : AiTaskBase
 
         dangers = world.GetEntitiesAround(here, 32, 12, Bites); Array.Clear(want); var place = Place; if (place != null) News(place, here); abode = place != null ? place.Centre.ToVec3d().Add(.5, 0, .5) : null; Remember(place); if (place != null && place.Works.Count > 0 && body.Home != null) hearth = place.Centre.ToVec3d().Add(.5, 0, .5);
         // in the summer home is where the fire and the others are; once the air takes more out of them than their clothes keep in, it is where there are walls round them
-        if (place != null && (chilling ??= body.Outdoors()) < 0 && Berth(place, here) is { } berth) hearth = abode = berth.ToVec3d().Add(.5, 0, .5);
+        if (place != null && (chilling ??= body.Outdoors()) < 0 && Berth(place, here) is { } berth) { hearth = abode = berth.ToVec3d().Add(.5, 0, .5); if (Shut(berth)) chill *= .2f; /* a fire outside is for cooking then, not what keeps them alive */ }
         Fight(ref best, here); if (Refuge() is { } safe) Offer(ref best, new(Refuge_, safe.DistanceTo(here) > 5 ? 1e4f : 55 /* they drop everything for it, so nothing may win over it */, safe, 3.5f, 3, "look", null));
         // with something fierce about, night is no time to stay: off to where it isn't, on the side of home if it can be helped
         if (dark > .3f && !shut && dangers.FirstOrDefault(d => Beasts.Comes(d) is > 0 and var comes && Math.Abs(d.Pos.Y - here.Y) < 6 && d.Pos.DistanceTo(here) < comes + 10) is { } fierce)
