@@ -63,10 +63,10 @@ public class Fields(ICoreServerAPI api)
     public float Due(Plant p, BlockPos at, float moist, float left, float sown = 0) => p.Tilled ? Ripens(at, sown, Grown(p, left, moist, moist, Sun(at))) : p.Days;
     const float Rests = 1.7f; // what a day gives back of each thing plants eat, and a third of that for the one the crop is eating
     /// <summary>How many warm days a crop needs in that ground. It eats at the end of every stage and the ground recovers a little during the next, so a light feeder gets through on poor ground where a greedy one all but stops.</summary>
-    static float Grown(Plant p, float left, float damp, float moist, float sun, int stage = 0)
+    static float Grown(Plant p, float left, float damp, float moist, float sun, int stage = 0, float? under = null)
     {
         int stages = Math.Max(1, (p.Sets as BlockCrop)?.CropProps.GrowthStages - 1 ?? 1); float all = 0, most = Math.Max(left, 25);
-        for (int i = stage; i < stages; i++) { float days = p.Days / stages / Math.Max(.05f, Rate(i == 0 ? damp : moist, left) * sun); all += days; left = Math.Max(0, Math.Min(most, left + days * Rests / 3) - p.Takes / stages); }
+        for (int i = stage; i < stages; i++) { float days = i == stage && under is { } known ? known / Math.Max(.05f, sun) : p.Days / stages / Math.Max(.05f, Rate(i == 0 ? damp : moist, left) * sun); all += days; left = Math.Max(0, Math.Min(most, left + days * Rests / 3) - p.Takes / stages); }
         return all;
     }
     /// <summary>In how many days this would be ripe from this bed, if it is so damp when the seed goes in. The game settles how long a crop takes over a stage when that stage begins, so seed put into earth that is still dry sits there for up to five times as long, whatever falls on it later.</summary>
@@ -95,10 +95,10 @@ public class Fields(ICoreServerAPI api)
         float ground = 0, light = 0; int n = 0; foreach (var (up, b) in Growing) if (b is BlockCrop { CropProps: { } c } && Ba.GetBlockEntity(up.DownCopy()) is BlockEntityFarmland f) { n++; ground += Rate(f.MoistureLevel, f.Nutrients[(int)c.RequiredNutrient]); light += Sun(up); }
         return (ground / Math.Max(1, n), light / Math.Max(1, n), Year(at).grows.Take(7).Average());
     }
-    /// <summary>In how many days a crop that stands there will be ripe.</summary>
-    float Left(BlockPos up, BlockCrop crop, Plant plant)
+    /// <summary>In how many days a crop that stands there will be ripe. How long it stays at the height it has was settled when it got there, and whoever tends it can see that it hardly moves.</summary>
+    public float Left(BlockPos up, BlockCrop crop, Plant plant)
     {
-        var f = Ba.GetBlockEntity(up.DownCopy()) as BlockEntityFarmland; float moist = Math.Max(.4f, f?.MoistureLevel ?? .7f); return Ripens(up, 0, Grown(plant, f?.Nutrients[(int)plant.Eats] ?? 50, moist, moist, Sun(up), crop.CurrentCropStage - 1));
+        var f = Ba.GetBlockEntity(up.DownCopy()) as BlockEntityFarmland; float moist = Math.Max(.4f, f?.MoistureLevel ?? .7f); return Ripens(up, 0, Grown(plant, f?.Nutrients[(int)plant.Eats] ?? 50, moist, moist, Sun(up), crop.CurrentCropStage - 1, f == null ? null : (float)Math.Max(0, f.TotalHoursForNextStage - Cal.TotalHours) / Cal.HoursPerDay));
     }
     /// <summary>All the meals this plant would give from now on, in food as good as in the hand. Nothing, if the cold or the heat would get it first.</summary>
     public float Yields(Plant p, BlockPos at, float moist, float left, float sown = 0)
@@ -185,11 +185,14 @@ public class Fields(ICoreServerAPI api)
     /// <summary>How much of its whole growth this many days are.</summary>
     public float Share(Block b, float days) => b is BlockCrop c && All.Values.FirstOrDefault(p => p.Sets is BlockCrop k && k.Variant["type"] == c.Variant["type"]) is { } plant ? Math.Min(1, days / Math.Max(1, plant.Days)) : 0;
     public bool Grain(Block b) => (all ??= Find()).Any(p => p.Value.Sets is BlockCrop k && k.Variant["type"] == b.Variant["type"] && p.Key.NutritionProps?.FoodCategory == EnumFoodCategory.Grain);
-    /// <summary>How many days until the first of the crops about here can be eaten. Null if nothing is growing.</summary>
+    /// <summary>How many days until the crops about here begin to come in: the first tenth of them, for a handful of early ones feeds nobody, and what stands ripe already and has not been fetched lies where nobody gets to it. Null if nothing is growing.</summary>
     public float? Soonest(BlockPos at, int range)
     {
-        float? days = null; foreach (var (p, b) in Growing) if (b is BlockCrop { CropProps: not null } crop && p.DistanceTo(at) < range && All.Values.FirstOrDefault(k => k.Sets is BlockCrop s && s.Variant["type"] == b.Variant["type"]) is { } plant) days = Math.Min(days ?? Never, Left(p, crop, plant)); return days;
+        var days = new List<float>(); foreach (var (p, b) in Growing) if (b is BlockCrop { CropProps: not null } crop && !Ripe(b) && p.DistanceTo(at) < range && All.Values.FirstOrDefault(k => k.Sets is BlockCrop s && s.Variant["type"] == b.Variant["type"]) is { } plant) days.Add(Left(p, crop, plant));
+        if (days.Count == 0) return null; days.Sort(); return days[days.Count / 10];
     }
+    /// <summary>How long it takes from that day until something sown then is ripe, on middling ground that is not too wet: the hungry weeks after a winter.</summary>
+    public float First(BlockPos at, float from) => All.Values.Where(p => p.Tilled && p.Food > 0).Select(p => Due(p, at, .4f, 30, from)).DefaultIfEmpty(Never).Min();
     readonly Dictionary<(int, int), (float[] warm, float[] grows, double until)> years = [];
     /// <summary>How warm each day from now on will be, for a year and a half, and how much of a day's growing the game lets a crop do in it. People who have farmed all their lives know about what to expect.</summary>
     (float[] warm, float[] grows) Year(BlockPos at)
