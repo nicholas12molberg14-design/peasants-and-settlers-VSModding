@@ -45,8 +45,8 @@ public class EntityBehaviorBody(Entity entity) : EntityBehavior(entity)
     /// <summary>Tells any other mod that cares who slept where. Nothing here depends on somebody listening.</summary>
     /// <summary>What somebody who works gets through in a day, which is what the game asks of a player.</summary>
     public const float Daily = 2200;
-    /// <summary>What a day of winter takes out of the store for each: they sleep, sit indoors and walk to the store and back. Measured over a whole winter.</summary>
-    public const float Wintering = 1200;
+    /// <summary>What a day of winter takes out of the store for each: they sleep, sit indoors and walk to the store and back. Measured over two winters, 1,200 in a village with closed houses for all and 1,600 in one without.</summary>
+    public const float Wintering = 1400;
      bool plain;
     void Slept(double now)
     {
