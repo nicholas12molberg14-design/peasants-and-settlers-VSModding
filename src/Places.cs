@@ -272,18 +272,20 @@ public class Places(ICoreServerAPI api, HearthfolkSystem sys)
     /// <summary>For whoever has no bed yet: a bit of floor under a roof, near as many others as may be, since a full house is a warm one.</summary>
     public BlockPos? Floor(Place p, EntityBehaviorBody b)
     {
-        if (guests.TryGetValue(b.Person, out var mine) && p.Works.Contains(mine.house) && sys.Footing.Stand(mine.at)) return mine.at;
+        if (guests.TryGetValue(b.Person, out var mine) && p.Works.Contains(mine.house) && sys.Footing.Stand(mine.at) && (Closed(mine.at) || Rand.Next(30) > 0 /* a draughty spot is given up as soon as there is a better one */)) return mine.at; guests.Remove(b.Person);
         var alive = p.People.Select(x => x.Person).ToHashSet(); int In(Building h) => h.Beds.Count(q => p.Own.ContainsValue(q)) + guests.Count(g => g.Value.house == h && alive.Contains(g.Key));
-        foreach (var h in p.Houses.Where(h => h.Stands).OrderByDescending(In).ThenBy(h => h.At.DistanceTo(p.Centre)))
-            for (int z = h.D - 2; z > 0; z--) for (int x = 1; x < h.W - 1; x++) if (h.P(x, 0, z) is var q && !h.Beds.Contains(q) && !h.Boxes.Contains(q) && !guests.Any(g => g.Value.at.Equals(q) && alive.Contains(g.Key)) && sys.Footing.Stand(q)) { guests[b.Person] = (q, h); return q; }
+        foreach (bool closed in new[] { true, false }) foreach (var h in p.Houses.Where(h => h.Stands).OrderByDescending(In).ThenBy(h => h.At.DistanceTo(p.Centre)))
+            for (int z = h.D - 2; z > 0; z--) for (int x = 1; x < h.W - 1; x++) if (h.P(x, 0, z) is var q && !h.Beds.Contains(q) && !h.Boxes.Contains(q) && !guests.Any(g => g.Value.at.Equals(q) && alive.Contains(g.Key)) && sys.Footing.Stand(q) && Closed(q) == closed) { guests[b.Person] = (q, h); return q; }
         return null;
     }
 
+    /// <summary>Whether a spot is inside a room, and not in a lean-to or under the eaves of one.</summary>
+    bool Closed(BlockPos q) => sys.Shelter.Enclosed(q) > .5f;
     /// <summary>The nearest floor under a roof that somebody can get to, whoever it belongs to. People who are cold are let in.</summary>
     public BlockPos? Indoors(Place p, BlockPos from, System.Func<BlockPos, bool> bad)
     {
-        foreach (var h in p.Houses.Where(h => h.Stands).OrderBy(h => h.At.DistanceTo(from)))
-            for (int z = h.D - 2; z > 0; z--) for (int x = 1; x < h.W - 1; x++) if (h.P(x, 0, z) is var q && !bad(q) && sys.Footing.Stand(q) && !p.People.Any(o => o.entity.Pos.AsBlockPos.Equals(q))) return q;
+        foreach (bool closed in new[] { true, false }) foreach (var h in p.Houses.Where(h => h.Stands).OrderBy(h => h.At.DistanceTo(from)))
+            for (int z = h.D - 2; z > 0; z--) for (int x = 1; x < h.W - 1; x++) if (h.P(x, 0, z) is var q && !bad(q) && sys.Footing.Stand(q) && Closed(q) == closed && !p.People.Any(o => o.entity.Pos.AsBlockPos.Equals(q))) return q;
         return null;
     }
 
@@ -299,7 +301,7 @@ public class Places(ICoreServerAPI api, HearthfolkSystem sys)
     void Newcomers(Place p)
     {
         int n = p.People.Count; if (n == 0 || n >= 60 || Cal.HourOfDay is < 7 or > 15 || Cal.TotalDays - p.Came < 1.5) return; int beds = p.Houses.Where(h => h.Finished).Sum(h => h.Beds.Count);
-        float fed = p.People.Average(b => 1 - b.Lean), spare = p.Stock / (n * EntityBehaviorBody.Daily), chance = .09f * Math.Max(0, fed * 2 - .7f) * (n < 10 ? 1 : .6f) + .1f * Math.Min(3, spare / 4) + .08f * Math.Max(0, beds - n) / 4f; chance *= Math.Max(.25f, 1 - p.Threat(Cal.TotalDays) * .04f); chance *= GameMath.Clamp(p.Days / 5, .1f, 1); /* word gets about when there is nothing in the pot */ chance *= GameMath.Clamp(Math.Max(1 - 1.5f * p.Bare, (p.Cold - 25) / 25), .02f, 1); /* and nobody moves in for a hungry winter they have no time left to sow for */ if (Rand.NextDouble() > chance) return;
+        float fed = p.People.Average(b => 1 - b.Lean), spare = p.Stock / (n * EntityBehaviorBody.Daily), chance = .09f * Math.Max(0, fed * 2 - .7f) * (n < 10 ? 1 : .6f) + .1f * Math.Min(3, spare / 4) + .08f * Math.Max(0, beds - n) / 4f; chance *= Math.Max(.25f, 1 - p.Threat(Cal.TotalDays) * .04f); chance *= GameMath.Clamp(p.Days / 5, .1f, 1); /* word gets about when there is nothing in the pot */ chance *= GameMath.Clamp(Math.Max(1 - 1.5f * p.Bare, (p.Cold - 25) / 25), .02f, 1); /* and nobody moves in for a hungry winter they have no time left to sow for */ chance *= GameMath.Clamp(Yard.Ba.GetClimateAt(p.Centre, EnumGetClimateMode.NowValues).Temperature / 10, 0, 1); /* nor does anybody set out on foot in a frost */ if (Rand.NextDouble() > chance) return;
         Come(p, 1 + Rand.Next(Math.Min(3, 1 + (int)(spare / 3) + Math.Max(0, beds - n) / 2)));
     }
     /// <summary>That many set out for it, if there is anywhere they could be coming from. How far off they start.</summary>
