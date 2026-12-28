@@ -25,6 +25,25 @@ public class Watch : ModSystem
             api.WorldManager.LoadChunkColumnPriority(cx - 5, cz - 5, cx + 5, cz + 5, new ChunkLoadOptions { KeepLoaded = true, OnLoaded = () => api.Event.RegisterCallback(_ => Begin(sp), 3000) });
         });
     }
+    /// <summary>FOLK_BRINK=n sets people down n times between a boar and a drop of six blocks or more, and counts who came to harm.</summary>
+    void Brink(ICoreServerAPI api, List<Entity> all, int tries)
+    {
+        var rand = new Random(1); var edges = new List<(BlockPos on, BlockFacing to)>(); int High(BlockPos p) => api.World.BlockAccessor.GetTerrainMapheightAt(p);
+        for (int i = 0; i < 40000 && edges.Count < tries; i++)
+        {
+            var p = at.AsBlockPos.AddCopy(rand.Next(-90, 91), 0, rand.Next(-90, 91)); var to = BlockFacing.HORIZONTALS[rand.Next(4)]; if (!api.World.BlockAccessor.IsValidPos(p) || (p.Y = High(p)) < 2) continue;
+            if (Enumerable.Range(-4, 5).All(k => Math.Abs(High(p.AddCopy(to, k)) - High(p.AddCopy(to, k + 1))) <= 1) && Enumerable.Range(2, 3).Any(k => High(p.AddCopy(to, k)) - High(p.AddCopy(to, k + 1)) >= 6)) edges.Add((p.UpCopy(), to));
+        }
+        Say($"brink: {edges.Count} places"); int n = 0, fell = 0, ran = 0; Entity? boar = null, who = null; (BlockPos on, BlockFacing to) here = default;
+        api.Event.RegisterGameTickListener(_ =>
+        {
+            if (who != null) { float left = who.GetBehavior<EntityBehaviorHealth>().Health; if (left < 12) { fell++; Say($"brink: {who.GetName()} has {left:0.0} of 15 left after {n}, last hurt by {who.WatchedAttributes.GetString("deathByEntity") ?? who.WatchedAttributes.GetString("onHurtType") ?? "?"}, {here.on.Y - who.Pos.Y:0} lower"); } if (who.Pos.DistanceTo(here.on.ToVec3d()) > 4) ran++; who.GetBehavior<EntityBehaviorHealth>().Health = 15; Say($"brink: {n} tried, {ran} ran, {fell} hurt"); }
+            if (boar != null) api.World.DespawnEntity(boar, new EntityDespawnData { Reason = EnumDespawnReason.Removed }); if (n >= edges.Count) { who = boar = null; return; }
+            here = edges[n]; who = all[n++ % all.Count]; if (!who.Alive) { who = null; return; }
+            who.TeleportTo(here.on.ToVec3d().Add(.5, .1, .5)); boar = api.World.ClassRegistry.CreateEntity(api.World.GetEntityType(new AssetLocation("game:pig-eurasian-adult-male")));
+            boar.Pos.SetPos(here.on.AddCopy(here.to, -4).ToVec3d().Add(.5, 1.1, .5)); api.World.SpawnEntity(boar);
+        }, 7000);
+    }
     /// <summary>FOLK_PUT=x,y,z sets them down there instead, such as in a hole. FOLK_SLICE=x,y,z looks into a kept world at that place and writes down what the ground is made of, one level at a time.</summary>
     void Slice(BlockPos sp, int[] o)
     {
@@ -175,6 +194,7 @@ public class Watch : ModSystem
         api.Event.RegisterGameTickListener(dt => { foreach (var e in api.World.LoadedEntities.Values.Where(e => (e is EntityItem or IProjectile || e is EntityAgent && !all.Contains(e) && e.Pos.DistanceTo(at) < 90) && e.Alive).ToList()) { if (e is not EntityItem) { e.AlwaysActive = true; e.State = EnumEntityState.Active; } foreach (var b in e.SidedProperties.Behaviors) if (b is IPhysicsTickable ph) { for (float left = Math.Min(dt, .3f); left > .005f; left -= 1 / 60f) ph.OnPhysicsTick(Math.Min(left, 1 / 60f)); ph.AfterPhysicsTick(1 / 30f); } } }, 20);
         Say("food in reach: " + string.Join(", ", S.Things(at, 48, 0).Select(p => (b: api.World.BlockAccessor.GetBlock(p), p)).Select(x => (x.b.Code.Path, sat: Math.Max(S.Now(x.p, [], out _).Satiety, S.Now(x.p, [.. api.ModLoader.GetModSystem<HearthfolkSystem>().Tools.Kinds.Select(k => k.Tool)], out _).Satiety))).Where(x => x.sat > 0).GroupBy(x => x.Path).Select(x => $"{x.Count()} {x.Key} {x.Sum(y => y.sat):0}")));
         api.Event.RegisterCallback(_ => Say("animals within 60: " + string.Join(", ", api.World.GetEntitiesAround(at, 60, 40, e => e is EntityAgent && !all.Contains(e)).GroupBy(e => e.Code.Path).Select(g => $"{g.Count()} {g.Key}"))), 50000);
+        if (Env("FOLK_BRINK", 0) is > 0 and var tries) Brink(api, all, (int)tries);
         // FOLK_GAME=hare-european-adult-male,... puts animals about, and a stone spear and knife in every hand, to watch the hunting by itself
         if (Environment.GetEnvironmentVariable("FOLK_GAME") is { } game)
         {

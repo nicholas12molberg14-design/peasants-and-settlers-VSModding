@@ -35,6 +35,18 @@ public class Footing(ICoreAPI api)
             if (!Open(n) || !Open(n.UpCopy())) continue; for (int k = 0; k <= Drop; k++, n = n.DownCopy()) { if (!Open(n)) break; if (Floor(n.DownCopy())) { yield return n; break; } }
         }
     }
+    /// <summary>What the ground does along a straight line: how many blocks there are before it stops, and whether it stops at an edge deeper than <paramref name="most"/> or at something in the way. All of them when it goes on.</summary>
+    public (int blocks, bool edge) Ahead(Vec3d from, double x, double z, int blocks, double most, int dimension)
+    {
+        var p = new BlockPos(dimension); int y = (int)Math.Floor(from.Y + .3);
+        for (int i = 1; i <= blocks; i++)
+        {
+            p.Set((int)Math.Floor(from.X + x * i), y, (int)Math.Floor(from.Z + z * i)); if (!Open(p) && !Open(p.Up())) return (i - 1, false);
+            int down = 0; while (!Floor(p.DownCopy())) { if (++down > most) return (i - 1, true); p.Down(); if (!Open(p)) break; }
+            y = p.Y;
+        }
+        return (blocks, false);
+    }
     /// <summary>The ground of the village that a spot lies in, if it lies in one.</summary>
     public System.Func<BlockPos, HashSet<BlockPos>?>? Home;
     /// <summary>Everywhere that can be walked to from here, if that is so little that whoever is there is shut in. Null where there is room.</summary>

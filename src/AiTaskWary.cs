@@ -39,7 +39,25 @@ public class AiTaskWary(EntityAgent entity, JsonObject task, JsonObject ai) : Ai
     /// <summary>How near this one may come by now. What they got used to is forgotten again within a day.</summary>
     float Share(long id) => used.TryGetValue(id, out var u) ? Math.Min(1, u.share + (float)(Now - u.when) / 24) : 1;
     readonly Dictionary<long, double> let = []; Vec3d? stood;
-    public override void StartExecute() { stood = entity.Pos.XYZ; base.StartExecute(); }
+    public override void StartExecute() { stood = entity.Pos.XYZ; base.StartExecute(); Mark(); }
+    public override bool ContinueExecute(float dt) => base.ContinueExecute(dt) && Mark();
+
+    /// <summary>The game runs in a straight line and takes no notice of a cliff. Whoever is about to go over one turns along it, as far from the beast as the ground lets them. A drop is worth it as long as it costs little of the health they have left.</summary>
+    bool Mark()
+    {
+        const int Look = 6; /* they are quick, and need the room to turn */ if (HearthfolkSystem.Of(world)?.Footing is not { } footing || pathTraverser.CurrentTarget is not { } to) return true;
+        var me = entity.Pos.XYZ; double x = to.X - me.X, z = to.Z - me.Z, far = Math.Sqrt(x * x + z * z); if (far < .1) return true;
+        double most = 3.5 + (entity.GetBehavior<EntityBehaviorHealth>()?.Health ?? 15) * .05; if (!footing.Ahead(me, x / far, z / far, Look, most, entity.Pos.Dimension).edge) return true;
+        double ax = x / far, az = z / far; if (targetEntity != null) { ax = me.X - targetEntity.Pos.X; az = me.Z - targetEntity.Pos.Z; double d = Math.Max(.1, Math.Sqrt(ax * ax + az * az)); ax /= d; az /= d; }
+        double best = 0, bx = 0, bz = 0;
+        for (int i = 0; i < 16; i++)
+        {
+            double a = i * Math.PI / 8, cx = Math.Cos(a), cz = Math.Sin(a); var (blocks, _) = footing.Ahead(me, cx, cz, Look + 3, most, entity.Pos.Dimension); if (blocks < 2) continue;
+            double worth = blocks * (1.2 + cx * ax + cz * az); if (worth > best) { best = worth; bx = cx; bz = cz; }
+        }
+        if (best <= 0) return false; // nowhere to run to: they stop, and stand up to it or not
+        to.Set(me.X + bx * 10, me.Y, me.Z + bz * 10); pathTraverser.Retarget(); return true;
+    }
     public override void FinishExecute(bool cancelled) { if (targetEntity is { Alive: true } near && stood != null && entity.Pos.DistanceTo(near.Pos) < stood.DistanceTo(near.Pos.XYZ) + 4) let[near.EntityId] = Now + 1; /* running got them no farther from it, so they get on with things and keep an eye on it */ if (targetEntity is { Alive: true } it) used[it.EntityId] = (Math.Max(.3f, Share(it.EntityId) * .85f), Now); string what = "wary of " + (targetEntity?.Code.Path ?? "nothing"); AiTaskLive.Ends[what] = AiTaskLive.Ends.GetValueOrDefault(what) + 1; base.FinishExecute(cancelled); }
     public override void OnEntityHurt(DamageSource source, float damage) { if (source.GetCauseEntity() is { } by) foreach (long id in used.Keys.ToList()) if (id == by.EntityId || world.GetEntityById(id)?.FirstCodePart() == by.FirstCodePart()) used.Remove(id); base.OnEntityHurt(source, damage); }
 }
