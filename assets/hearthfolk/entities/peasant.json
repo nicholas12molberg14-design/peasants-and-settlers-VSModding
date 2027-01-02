@@ -1,0 +1,551 @@
+{
+ "code": "peasant",
+ "class": "EntityDressedHumanoid",
+ "tags": [
+  "humanoid",
+  "villager",
+  "human",
+  "huntable",
+  "habitat-land"
+ ],
+ "weight": 70,
+ "canClimb": true,
+ "hitboxSize": {
+  "x": 0.6,
+  "y": 1.75
+ },
+ "deadHitboxSize": {
+  "x": 0.75,
+  "y": 0.5
+ },
+ "variantgroups": [
+  {
+   "code": "gender",
+   "states": [
+    "male",
+    "female"
+   ]
+  }
+ ],
+ "attributes": {
+  "outfitConfigFileNameByType": {
+   "*": "game:villageraccessories-{gender}"
+  },
+  "partialRandomOutfitsByType": {
+   "*-male": {
+    "skin-face": [
+     {
+      "Code": "skin-face-normal1",
+      "Weight": 1
+     },
+     {
+      "Code": "skin-face-normal2",
+      "Weight": 1
+     },
+     {
+      "Code": "skin-face-normal3",
+      "Weight": 1
+     },
+     {
+      "Code": "skin-face-normal4",
+      "Weight": 1
+     },
+     {
+      "Code": "skin-face-normal5",
+      "Weight": 1
+     },
+     {
+      "Code": "skin-face-normal6",
+      "Weight": 1
+     },
+     {
+      "Code": "skin-face-normal7",
+      "Weight": 1
+     }
+    ],
+    "foot": [
+     {
+      "Code": "foot-peasant1",
+      "Weight": 1
+     },
+     {
+      "Code": "foot-peasant2",
+      "Weight": 1
+     }
+    ],
+    "hand": [],
+    "head": [
+     {
+      "Code": "head-peasant1",
+      "Weight": 1
+     },
+     {
+      "Code": "head-peasant2",
+      "Weight": 1
+     },
+     {
+      "Code": "",
+      "Weight": 2
+     }
+    ],
+    "face": [],
+    "neck": [],
+    "heldl": [],
+    "heldr": [],
+    "instrument": [],
+    "upperbodyover": [],
+    "scar": [],
+    "tatoo": [],
+    "arm": [
+     {
+      "Code": "arm-peasant-bracer",
+      "Weight": 1
+     },
+     {
+      "Code": "",
+      "Weight": 3
+     }
+    ],
+    "lowerbody": [
+     {
+      "Code": "lowerbody-pants-peasant1",
+      "Weight": 1
+     },
+     {
+      "Code": "lowerbody-pants-peasant2",
+      "Weight": 1
+     },
+     {
+      "Code": "lowerbody-pants-peasant3",
+      "Weight": 1
+     }
+    ],
+    "upperbody": [
+     {
+      "Code": "upperbody-male-shortsleeve-peasant1",
+      "Weight": 1
+     },
+     {
+      "Code": "upperbody-male-shortsleeve-peasant2",
+      "Weight": 1
+     },
+     {
+      "Code": "upperbody-male-shortsleeve-peasant3",
+      "Weight": 1
+     },
+     {
+      "Code": "upperbody-male-shortsleeve-peasant4",
+      "Weight": 1
+     }
+    ],
+    "shoulder": [
+     {
+      "Code": "shoulder-male-shortsleeve-peasant1",
+      "Weight": 1
+     },
+     {
+      "Code": "shoulder-male-shortsleeve-peasant2",
+      "Weight": 1
+     },
+     {
+      "Code": "shoulder-male-shortsleeve-peasant3",
+      "Weight": 1
+     },
+     {
+      "Code": "",
+      "Weight": 3
+     }
+    ],
+    "waist": [
+     {
+      "Code": "waist-peasant1",
+      "Weight": 1
+     },
+     {
+      "Code": "waist-peasant2",
+      "Weight": 1
+     }
+    ]
+   },
+   "*-female": {
+    "skin-face": [
+     {
+      "Code": "skin-face-normal1",
+      "Weight": 1
+     },
+     {
+      "Code": "skin-face-normal2",
+      "Weight": 1
+     },
+     {
+      "Code": "skin-face-normal3",
+      "Weight": 1
+     },
+     {
+      "Code": "skin-face-normal4",
+      "Weight": 1
+     }
+    ],
+    "foot": [
+     {
+      "Code": "foot-peasant1",
+      "Weight": 1
+     },
+     {
+      "Code": "foot-peasant2",
+      "Weight": 1
+     }
+    ],
+    "hand": [],
+    "head": [
+     {
+      "Code": "head-peasant1",
+      "Weight": 1
+     },
+     {
+      "Code": "head-peasant2",
+      "Weight": 1
+     },
+     {
+      "Code": "",
+      "Weight": 2
+     }
+    ],
+    "face": [],
+    "neck": [],
+    "heldl": [],
+    "heldr": [],
+    "instrument": [],
+    "upperbodyover": [],
+    "scar": [],
+    "tatoo": [],
+    "arm": [
+     {
+      "Code": "arm-peasant-bracer",
+      "Weight": 1
+     },
+     {
+      "Code": "",
+      "Weight": 3
+     }
+    ],
+    "lowerbody": [
+     {
+      "Code": "lowerbody-skirt-peasant-skirt1",
+      "Weight": 1
+     },
+     {
+      "Code": "lowerbody-skirt-peasant-skirt2",
+      "Weight": 1
+     },
+     {
+      "Code": "lowerbody-skirt-peasant-skirt3",
+      "Weight": 1
+     }
+    ],
+    "upperbody": [
+     {
+      "Code": "upperbody-female-shortsleeve-peasant1",
+      "Weight": 1
+     },
+     {
+      "Code": "upperbody-female-shortsleeve-peasant2",
+      "Weight": 1
+     },
+     {
+      "Code": "upperbody-female-shortsleeve-peasant3",
+      "Weight": 1
+     },
+     {
+      "Code": "upperbody-female-shortsleeve-peasant4",
+      "Weight": 1
+     }
+    ],
+    "shoulder": [
+     {
+      "Code": "shoulder-female-shortsleeve-peasant1",
+      "Weight": 1
+     },
+     {
+      "Code": "shoulder-female-shortsleeve-peasant2",
+      "Weight": 1
+     },
+     {
+      "Code": "shoulder-female-shortsleeve-peasant3",
+      "Weight": 1
+     },
+     {
+      "Code": "",
+      "Weight": 3
+     }
+    ],
+    "waist": [
+     {
+      "Code": "waist-peasant1",
+      "Weight": 1
+     },
+     {
+      "Code": "waist-peasant2",
+      "Weight": 1
+     }
+    ]
+   }
+  },
+  "shouldSwivelFromMotion": false
+ },
+ "client": {
+  "renderer": "Shape",
+  "shape": {
+   "base": "game:entity/humanoid/villager-{gender}"
+  },
+  "behaviors": [
+   {
+    "code": "hearthfolk.pack"
+   },
+   {
+    "code": "nametag",
+    "showtagonlywhentargeted": true
+   },
+   {
+    "code": "repulseagents"
+   },
+   {
+    "code": "controlledphysics",
+    "stepHeight": 1.1251
+   },
+   {
+    "code": "interpolateposition"
+   },
+   {
+    "code": "hearthfolk.body"
+   }
+  ],
+  "animations": [
+   {
+    "code": "idle",
+    "animation": "balanced-idle",
+    "animationSpeed": 1,
+    "blendMode": "Average",
+    "easeInSpeed": 4,
+    "easeOutSpeed": 4,
+    "triggeredBy": {
+     "defaultAnim": true
+    }
+   },
+   {
+    "code": "walk",
+    "animation": "balanced-walk",
+    "animationSpeed": 1.4,
+    "blendMode": "Average",
+    "easeInSpeed": 4,
+    "easeOutSpeed": 4,
+    "weight": 5
+   },
+   {
+    "code": "run",
+    "animation": "balanced-run",
+    "animationSpeed": 1.6,
+    "blendMode": "Average",
+    "easeInSpeed": 4,
+    "easeOutSpeed": 4,
+    "weight": 6
+   },
+   {
+    "code": "sit",
+    "animation": "balanced-sitfloor",
+    "animationSpeed": 1,
+    "blendMode": "Average",
+    "easeInSpeed": 4,
+    "easeOutSpeed": 4,
+    "weight": 8
+   },
+   {
+    "code": "sleep",
+    "animation": "balanced-lie",
+    "animationSpeed": 1,
+    "blendMode": "Average",
+    "easeInSpeed": 4,
+    "easeOutSpeed": 4,
+    "weight": 9
+   },
+   {
+    "code": "work",
+    "animation": "balanced-tinkering-floor",
+    "animationSpeed": 1,
+    "blendMode": "Average",
+    "easeInSpeed": 4,
+    "easeOutSpeed": 4,
+    "weight": 8
+   },
+   {
+    "code": "gather",
+    "animation": "balanced-hoe-till",
+    "animationSpeed": 1,
+    "blendMode": "Average",
+    "easeInSpeed": 4,
+    "easeOutSpeed": 4,
+    "weight": 6
+   },
+   {
+    "code": "throw",
+    "animation": "balanced-stone-throw",
+    "animationSpeed": 1,
+    "blendMode": "Average",
+    "easeInSpeed": 4,
+    "easeOutSpeed": 4,
+    "weight": 6
+   },
+   {
+    "code": "look",
+    "animation": "balanced-idlelook",
+    "animationSpeed": 1,
+    "blendMode": "Average",
+    "easeInSpeed": 4,
+    "easeOutSpeed": 4,
+    "weight": 4
+   },
+   {
+    "code": "eat",
+    "animation": "balanced-pot-taste",
+    "animationSpeed": 1,
+    "blendMode": "Average",
+    "easeInSpeed": 4,
+    "easeOutSpeed": 4,
+    "weight": 4
+   },
+   {
+    "code": "ask",
+    "animation": "balanced-greet",
+    "animationSpeed": 1,
+    "blendMode": "Average",
+    "easeInSpeed": 4,
+    "easeOutSpeed": 4,
+    "weight": 5
+   },
+   {
+    "code": "hurt",
+    "animation": "balanced-hurt",
+    "animationSpeed": 2,
+    "blendMode": "AddAverage",
+    "easeInSpeed": 4,
+    "easeOutSpeed": 4
+   },
+   {
+    "code": "die",
+    "animation": "balanced-die",
+    "animationSpeed": 1.5,
+    "blendMode": "AddAverage",
+    "easeInSpeed": 4,
+    "easeOutSpeed": 4,
+    "weight": 10
+   }
+  ]
+ },
+ "server": {
+  "attributes": {
+   "pathfinder": {
+    "minTurnAnglePerSec": 720,
+    "maxTurnAnglePerSec": 1440
+   }
+  },
+  "behaviors": [
+   {
+    "code": "hearthfolk.pack",
+    "dropContentsOnDeath": true
+   },
+   {
+    "code": "nametag",
+    "showtagonlywhentargeted": true,
+    "selectFromRandomNameByType": {
+     "*-male": [
+      "Wat",
+      "Hob",
+      "Dickon",
+      "Perkin",
+      "Tam",
+      "Osric",
+      "Gib",
+      "Jankin",
+      "Cuddy",
+      "Alf",
+      "Rafe",
+      "Odo"
+     ],
+     "*-female": [
+      "Maud",
+      "Joan",
+      "Tibb",
+      "Alys",
+      "Ede",
+      "Mabel",
+      "Sib",
+      "Hawis",
+      "Gunnild",
+      "Annot",
+      "Cate",
+      "Isolde"
+     ]
+    }
+   },
+   {
+    "code": "repulseagents"
+   },
+   {
+    "code": "controlledphysics",
+    "stepHeight": 1.1251
+   },
+   {
+    "code": "health",
+    "currenthealth": 15,
+    "maxhealth": 15
+   },
+   {
+    "code": "hunger",
+    "currentsaturation": 750,
+    "maxsaturation": 1500
+   },
+   {
+    "code": "hearthfolk.body"
+   },
+   {
+    "code": "deaddecay",
+    "hoursToDecay": 72
+   },
+   {
+    "code": "floatupwhenstuck",
+    "onlyWhenDead": false
+   },
+   {
+    "code": "taskai",
+    "aitasks": [
+     {
+      "code": "hearthfolk.wary",
+      "entityCodes": [
+       "*"
+      ],
+      "priority": 1.6,
+      "movespeed": 0.04,
+      "seekingRange": 26,
+      "fleeingDistance": 24,
+      "animation": "run",
+      "animationSpeed": 1.6,
+      "mincooldown": 3000,
+      "maxcooldown": 5000
+     },
+     {
+      "code": "hearthfolk.live",
+      "priority": 1.2
+     },
+     {
+      "code": "lookaround",
+      "priority": 0.2
+     }
+    ]
+   }
+  ]
+ },
+ "sounds": {
+  "hurt": "game:sounds/player/hurt",
+  "eat": "game:sounds/player/eat"
+ }
+}

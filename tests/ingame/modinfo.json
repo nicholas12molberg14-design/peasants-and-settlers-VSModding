@@ -1,0 +1,1 @@
+{ "type": "code", "modid": "hearthfolktest", "name": "Hearthfolk in-game test", "version": "0.0.1", "dependencies": { "hearthfolk": "" } }
