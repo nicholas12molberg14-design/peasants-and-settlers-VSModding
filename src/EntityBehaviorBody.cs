@@ -124,9 +124,11 @@ public class EntityBehaviorBody(Entity entity) : EntityBehavior(entity)
         if (entity.GetBehavior<EntityBehaviorVillagerInv>()?.Inventory is not { } inv) return;
         foreach (var s in inv) { if (s.Empty) continue; s.Itemstack.Collectible.UpdateAndGetTransitionStates(entity.World, s); if (Surroundings.Rotten(s)) { entity.World.SpawnItemEntity(s.TakeOutWhole(), entity.Pos.XYZ); s.MarkDirty(); } }
     }
+    /// <summary>A body that was got up again by something else has no needs and belongs to no village. Before The Light sets this.</summary>
+    public bool Risen => entity.WatchedAttributes.GetBool("btlrisen");
     public override void OnGameTick(float dt)
     {
-        if (entity.World.Side != EnumAppSide.Server || !entity.Alive || (acc += dt) < 1) return; acc = 0;
+        if (entity.World.Side != EnumAppSide.Server || !entity.Alive || Risen || (acc += dt) < 1) return; acc = 0;
         double now = entity.World.Calendar.TotalHours; if (last < 0) last = now; float h = (float)Math.Min(2, now - last); last = now; if (h <= 0) return;
         // the game's own hunger is that of a player on the run all day, about two thousand a day; these get by on nine hundred
         if (!plain) { plain = true; entity.Stats.Remove("hungerrate", HearthfolkSystem.Id); } // earlier worlds had them eat less

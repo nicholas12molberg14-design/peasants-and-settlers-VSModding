@@ -73,7 +73,7 @@ public class Places(ICoreServerAPI api, HearthfolkSystem sys)
     /// <summary>Once a second or so.</summary>
     public void Tick()
     {
-        var folk = api.World.LoadedEntities.Values.Where(e => e.Alive).Select(e => e.GetBehavior<EntityBehaviorBody>()).Where(b => b != null).ToList(); foreach (var p in All) p.People.Clear();
+        var folk = api.World.LoadedEntities.Values.Where(e => e.Alive).Select(e => e.GetBehavior<EntityBehaviorBody>()).Where(b => b is { Risen: false }).ToList(); foreach (var p in All) p.People.Clear();
         foreach (var b in folk) { if (b.Leaving != null || (At(b.Home) ?? At(b.Hearth)) is not { } p) continue; p.People.Add(b);
             // what they have built holds them there, until it holds nothing to eat and they are starving
             if (b.Lean > .88f && p.Stock < 200) b.Home = null; else if (b.Home == null && b.Lean < .7f && p.Works.Count > 0) b.Home = p.Centre; }
