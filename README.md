@@ -40,6 +40,8 @@ A granary with its door shut is a cellar to the game, and food keeps about three
 
 Trees are planted again where they were felled, so a wood comes to be theirs. Days spent there teach people to see a thing sooner and to be noticed later. A place that is fed, has beds to spare and is not in trouble draws newcomers. They start a good way off, out of any player's sight, and walk in by the way others came, and feet wear that way into a path.
 
+The country was settled before you came. It is laid out in cells of 512 blocks and people have at some time tried two cells in five. How many years they have been there is chance, and longer where the land is good, because the best ground was taken first. How many they are follows from the years and from how many the land feeds. Most places are a few households. A few are fresh camps round a first fire. Where the years were very many and the land feeds very many there is a city, and there are extremely few of those; nothing in the code says "city". When somebody comes within about 800 blocks, the place is raised the way people would have built it: they pick their ground, sit down together and settle on a piece of work, and it goes up with the hands they had, over and over until the years are used up. So no two are alike, a wall has its gates where the ways to the fields go, and a town that outgrew its wall has a second one round it. Their fields, stores and packs hold what people there would have by this time of the year. Ground that was already explored before is left alone. When nobody is near, a place stands still, and the days it missed are counted up when somebody comes back.
+
 Nobody follows a schedule. Whenever someone is free they compare everything in reach by what it would do for them against the time it takes, and do the best of it. What a block is good for is read from its own drops, food value and burning properties, so blocks from other mods count too.
 
 | File | What it holds |
@@ -54,7 +56,9 @@ Nobody follows a schedule. Whenever someone is free they compare everything in r
 | `src/Beasts.cs` | What there is to fear from an animal, read off the animal |
 | `src/Settling.cs` | Where a group that comes to stay puts its first fire |
 | `src/Fields.cs` | What can be planted, what it would give, and where it would do best |
+| `src/Fields.Worked.cs` | Fields that have been worked for years: where they lie, what stands on them by now, and what the harvests left in store |
 | `src/Places.cs` | Where people have settled, what they decide together, how many their food carries through winter, newcomers, those who leave, and worn paths |
+| `src/Country.cs` | Where people have settled before anybody came, for how long and how many, raising those places, and the days that pass there unseen |
 | `src/Works.cs` | What is being built and what is still to do: houses, the wall, the stone pit |
 | `src/Smithy.cs`, `src/AiTaskLive.Smithy.cs` | What stands in a smithy and what can be done with it; looking for clay and ore, panning, charcoal and casting |
 | `src/House.cs` | The one shape that huts, granaries, silos and halls all are |
@@ -82,12 +86,15 @@ Put the zip from `build/` in your `Mods` folder. In a world, with creative right
 - `/folk come 2` has two more set out for the place you stand in, from out of sight
 - `/folk place` says how the place you stand in is doing
 - `/folk raise hut` puts a finished building up near you to look at. It also knows `granary`, `silo`, `hall`, `smithy`, `pit` and, once there is a pit, `wall`
+- `/folk nearest` says where the nearest settlements are, and `/folk settle 20` raises one that is twenty years old where you stand
 
 ## Test it
 
 `VINTAGE_STORY=<server folder> sh tests/ingame/run.sh [seed] [port]` starts a real server, puts seven people in a wild spot and writes down what happens every minute. `FOLK_MINUTES`, `FOLK_HOUR` and `FOLK_DAY` set how long and when. Two real minutes are one game hour. `FOLK_GAME` takes a list of animals to put nearby, and gives everyone a spear and a knife, to watch the hunting by itself. `FOLK_SKIP` lets that many days pass at once half way through, to see what was planted ripen. `FOLK_PUT=x,y,z` sets the people down in a spot of your choice, such as a hole, and `FOLK_CLIMB=x,y,z` works out alone how much earth has to be moved to get out of it.
 
 More for long runs: `FOLK_PEOPLE` sets how many, `FOLK_STOCK=1` gives them the makings of a building each instead of settlers' packs, `FOLK_BARE=1` gives them nothing, `FOLK_RAID=n` sends n drifters every night, `FOLK_LEAP=n` lets n days go by every night so that a season fits in a few days of watching, `FOLK_WILD=0` stops the trickle of animals that stands in for the ones the game keeps putting near a player, `FOLK_RESUME=1` carries on with a saved world, `FOLK_GIVE=<item>` hands three of them one of something, and `FOLK_SHOW=<file>` puts one of every building up and says whether the game takes the stores for closed rooms.
+
+For settlements: `FOLK_SEAT=years` raises one at the start, or at `FOLK_AT=x,y,z`, and with `FOLK_MINUTES=0` it is drawn into `FOLK_SCENE` and the run stops. `FOLK_COUNTRY=n` weighs every cell within n of the start. `FOLK_WALK=blocks` walks that far east and back, and checks what stands on the way.
 
 For single things: `FOLK_FORGE=clay-blue:40,...` puts up a smithy with that in its chest, and with it `FOLK_WORK=pit!,wall` marks out things for them to build, or puts them up at once where there is a `!`. `FOLK_HOMES=<file>` puts six different households' homes up side by side and writes the scene down. `FOLK_FIND` counts what lies near the start, `FOLK_BRINK=n` sets people down between a boar and a drop, n times, and counts who comes to harm, `FOLK_FEET=n` lets n people throw a spear into the ground at their feet, `FOLK_DROP=x,y,z` puts two of them down there, such as in a cave under a kept village, and `FOLK_LARDER=1` adds up what there is to eat, by how far off it is.
 

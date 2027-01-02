@@ -18,14 +18,15 @@ public class Provisions(ICoreServerAPI api, Fields fields)
     void Give(Entity e, CollectibleObject? c, float n) { if (c != null && e is EntityAgent a) a.TryGiveItemStack(new ItemStack(c, Math.Clamp((int)Math.Ceiling(n), 1, c.MaxStackSize))); }
     static float Days(CollectibleObject? c, float days) => c == null ? 0 : days * EntityBehaviorBody.Daily / Math.Max(1, Surroundings.Eaten(c));
 
-    public void Pack(List<Entity> people, BlockPos to)
+    /// <param name="share">How much of the food for the road is still in there.</param>
+    public void Pack(List<Entity> people, BlockPos to, float share = 1)
     {
         var (seeds, after) = Seeds(to); var tools = new[] { "axe-flint", "hoe-flint", "spear-generic-flint" }; int i = 0;
         // a household shares its tools out, so that between them they have all of them
         foreach (var house in people.GroupBy(e => e.GetBehavior<EntityBehaviorBody>()?.Kin ?? "")) foreach (var e in house)
         {
             if (e.GetBehavior<EntityBehaviorPack>() is { } back) back.Worn = 1; /* how else would they have carried it */ Give(e, Find("knife-generic-flint"), 1); Give(e, Find(tools[i % tools.Length]), 1); if (house.Count() == 1) Give(e, Find(tools[(i + 1) % tools.Length]), 1);
-            var bread = Find("bread-spelt-perfect"); var meat = Find("redmeat-cured"); Give(e, bread, Days(bread, Bread)); Give(e, meat, Days(meat, Meat)); if (seeds.Count > 0) Give(e, seeds[i % seeds.Count], 64); if (after.Count > 0) Give(e, after[i % after.Count], 24); /* a ripe plant gives back little more than the seed it came from, so what they sow in the first year is what they brought */ Give(e, Find("stick"), 48); Give(e, Find("drygrass"), 48); if (i % 4 == 2) Give(e, api.World.GetBlock(new AssetLocation("game:woodbucket")), 1); if (i % 3 == 1) Give(e, api.World.GetBlock(new AssetLocation("game:wateringcan-brown-fired")), 1); i++;
+            var bread = Find("bread-spelt-perfect"); var meat = Find("redmeat-cured"); Give(e, bread, Days(bread, Bread * share)); Give(e, meat, Days(meat, Meat * share)); if (seeds.Count > 0) Give(e, seeds[i % seeds.Count], 64); if (after.Count > 0) Give(e, after[i % after.Count], 24); /* a ripe plant gives back little more than the seed it came from, so what they sow in the first year is what they brought */ Give(e, Find("stick"), 48); Give(e, Find("drygrass"), 48); if (i % 4 == 2) Give(e, api.World.GetBlock(new AssetLocation("game:woodbucket")), 1); if (i % 3 == 1) Give(e, api.World.GetBlock(new AssetLocation("game:wateringcan-brown-fired")), 1); i++;
         }
     }
     /// <summary>Whoever sets out asks first what grows there: something quick to eat soon, and what gives most for its time after that.</summary>

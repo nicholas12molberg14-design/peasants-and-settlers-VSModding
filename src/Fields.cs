@@ -22,10 +22,10 @@ public record Plant(Block Sets, float Food, float Days, float Again, bool Tilled
 public record Plot(BlockPos Pos, bool Tilled, float Moist, float[] Left, float Spring = 0);
 
 /// <summary>The ground people work. There is no field plan: each person asks what one more plant would feed them later, and a field is what is left when many have asked. What grows, how long it takes and what kills it come from the game's own crops and bushes.</summary>
-public class Fields(ICoreServerAPI api)
+public partial class Fields(ICoreServerAPI api)
 {
     const string Key = HearthfolkSystem.Id + ".fields"; const int Far = 22, Farthest = 58, Clear = 6;
-    Dictionary<CollectibleObject, Plant>? all; readonly HashSet<BlockPos> ours = [];
+    Dictionary<CollectibleObject, Plant>? all; readonly Beds ours = new();
     IBlockAccessor Ba => api.World.BlockAccessor; IGameCalendar Cal => api.World.Calendar;
     public IReadOnlyDictionary<CollectibleObject, Plant> All => all ??= Find();
     public Plant? Of(CollectibleObject? c) => c != null && (all ??= Find()).TryGetValue(c, out var p) ? p : null;
@@ -143,16 +143,20 @@ public class Fields(ICoreServerAPI api)
             }
         }
         // and every bed that was dug before and stands empty, wherever they dug it
-        foreach (var up in ours) if (up.dimension == hearth.dimension && up.DistanceTo(hearth) is var way && way < 90 && !found.Any(f => f.p.Pos.Equals(up)) && Fit(up.DownCopy(), out bool dug, out var rest) && dug) { float moist = (Ba.GetBlockEntity(up.DownCopy()) as BlockEntityFarmland)?.MoistureLevel ?? .5f; found.Add((new(up.Copy(), true, Math.Max(.4f, moist), rest, Spring(up.DownCopy())), Rate(Math.Max(.4f, moist), rest.Max()) * 1.6f / (1 + way / 30))); }
+        var known = found.Select(f => f.p.Pos).ToHashSet(); foreach (var up in ours.Near(hearth, 90)) if (up.DistanceTo(hearth) is var way && way < 90 && !known.Contains(up) && Fit(up.DownCopy(), out bool dug, out var rest) && dug) { float moist = (Ba.GetBlockEntity(up.DownCopy()) as BlockEntityFarmland)?.MoistureLevel ?? .5f; found.Add((new(up.Copy(), true, Math.Max(.4f, moist), rest, Spring(up.DownCopy())), Rate(Math.Max(.4f, moist), rest.Max()) * 1.6f / (1 + way / 30))); }
+        int dug_ = found.Count(f => f.p.Tilled); more[hearth.Copy()] = Math.Max(1, dug_ / 100f);
         // some of both: a worn-out bed that is dug already must not hide fresh ground
         var plots = found.GroupBy(f => f.p.Tilled).SelectMany(g => g.OrderByDescending(f => f.s).Take(g.Key ? 100 : 60)).OrderByDescending(f => f.s).Select(f => f.p).ToList(); land[hearth.Copy()] = (now + 40000, plots); return plots;
     }
+    readonly Dictionary<BlockPos, float> more = [];
+    /// <summary>How many beds stand empty for each that is in the list of the best. Somebody who has seen only those would dig new ones while a whole field waits for seed.</summary>
+    public float Waits(BlockPos hearth) => more.GetValueOrDefault(hearth, 1);
     readonly Dictionary<BlockPos, (long until, (BlockPos, float)? spot)> ponds = [];
     /// <summary>Where one block of water would do the beds of a village the most good, and how much food's worth of growing that is over the next days. The game wets a bed by how near water lies in the same layer of ground, up to three blocks off.</summary>
     public (BlockPos spot, float gain)? Pond(BlockPos centre)
     {
         long now = api.World.ElapsedMilliseconds; if (ponds.TryGetValue(centre, out var known) && known.until > now) return known.spot; var good = new Dictionary<BlockPos, float>();
-        foreach (var (pos, crop) in Growing) if (crop is BlockCrop && !Ripe(crop) && pos.DistanceTo(centre) < 60 && Ba.GetBlockEntity(pos.DownCopy()) is BlockEntityFarmland f) for (int x = -3; x <= 3; x++) for (int z = -3; z <= 3; z++)
+        foreach (var (pos, crop) in Near(centre, 60)) if (crop is BlockCrop && !Ripe(crop) && pos.DistanceTo(centre) < 60 && Ba.GetBlockEntity(pos.DownCopy()) is BlockEntityFarmland f) for (int x = -3; x <= 3; x++) for (int z = -3; z <= 3; z++)
         {
             float moist = f.MoistureLevel, wet = Math.Max(moist, 1 - Math.Max(Math.Abs(x), Math.Abs(z)) / 4f), gain = x == 0 && z == 0 ? -Feeds(crop) : Feeds(crop) * Share(crop, 4) * (Rate(wet, 50) - Rate(moist, 50)); var q = f.Pos.AddCopy(x, 0, z); good[q] = good.GetValueOrDefault(q) + gain;
         }
@@ -188,7 +192,7 @@ public class Fields(ICoreServerAPI api)
     /// <summary>How many days until the crops about here begin to come in: the first tenth of them, for a handful of early ones feeds nobody, and what stands ripe already and has not been fetched lies where nobody gets to it. Null if nothing is growing.</summary>
     public float? Soonest(BlockPos at, int range)
     {
-        var days = new List<float>(); foreach (var (p, b) in Growing) if (b is BlockCrop { CropProps: not null } crop && !Ripe(b) && p.DistanceTo(at) < range && All.Values.FirstOrDefault(k => k.Sets is BlockCrop s && s.Variant["type"] == b.Variant["type"]) is { } plant) days.Add(Left(p, crop, plant));
+        var days = new List<float>(); foreach (var (p, b) in Near(at, range)) if (b is BlockCrop { CropProps: not null } crop && !Ripe(b) && p.DistanceTo(at) < range && All.Values.FirstOrDefault(k => k.Sets is BlockCrop s && s.Variant["type"] == b.Variant["type"]) is { } plant) days.Add(Left(p, crop, plant));
         if (days.Count == 0) return null; days.Sort(); return days[days.Count / 10];
     }
     /// <summary>How long it takes from that day until something sown then is ripe, on middling ground that is not too wet: the hungry weeks after a winter.</summary>
@@ -210,17 +214,17 @@ public class Fields(ICoreServerAPI api)
     /// <summary>How many days something put in store on that day stays good, if it would keep this long in a warm hand. The game slows rot down in the cold, by this rule.</summary>
     public float Stays(BlockPos at, float from, float keeps) { var warm = Year(at).warm; int d = (int)from; for (; d < warm.Length && keeps > 0; d++) keeps -= Math.Clamp((float)Math.Pow(3, warm[d] / 19 - 1.2) - .1f, .1f, 2.4f); return d - (int)from; }
     /// <summary>What is in the ground round a place: how much food, in how many days, and how long it keeps once it is in.</summary>
-    public IEnumerable<(float food, float days, float keeps)> Coming(BlockPos at, int range) => Growing.Where(g => g.block is BlockCrop { CropProps: not null } && g.pos.DistanceTo(at) < range).Select(g => (g.pos, crop: (BlockCrop)g.block, plant: All.Values.FirstOrDefault(k => k.Sets is BlockCrop s && s.Variant["type"] == g.block.Variant["type"])))
+    public IEnumerable<(float food, float days, float keeps)> Coming(BlockPos at, int range) => Near(at, range).Where(g => g.block is BlockCrop { CropProps: not null } && g.pos.DistanceTo(at) < range).Select(g => (g.pos, crop: (BlockCrop)g.block, plant: All.Values.FirstOrDefault(k => k.Sets is BlockCrop s && s.Variant["type"] == g.block.Variant["type"])))
         .Where(x => x.plant != null).GroupBy(x => (x.plant, days: MathF.Ceiling(Left(x.pos, x.crop, x.plant!)))).Where(g => g.Key.days < Never).Select(g => (g.Count() * g.Key.plant!.Food, g.Key.days, g.Key.plant.Keeps));
     public bool Still(Plot p) => Fit(p.Pos.DownCopy(), out _, out _);
 
     // ---- working it
     /// <summary>Turns the earth and leaves it to take up water.</summary>
-    public bool Till(Plot plot)
+    public bool Till(Plot plot, bool heard = true)
     {
         var soil = plot.Pos.DownCopy(); if (!Fit(soil, out bool tilled, out _) || tilled) return false; var b = Ba.GetBlock(soil); if (Ba.GetBlock(plot.Pos).Id != 0) Ba.BreakBlock(plot.Pos, null);
         if (Ba.GetBlock(plot.Pos).Id != 0 || api.World.GetBlock(new AssetLocation("game:farmland-dry-" + b.Variant["fertility"])) is not { } earth) return false;
-        Ba.SetBlock(earth.Id, soil); (Ba.GetBlockEntity(soil) as BlockEntityFarmland)?.OnCreatedFromSoil(b); Ba.MarkBlockDirty(soil); api.World.PlaySoundAt(new AssetLocation("game:sounds/block/dirt1"), plot.Pos, 0); ours.Add(plot.Pos.Copy());
+        Ba.SetBlock(earth.Id, soil); (Ba.GetBlockEntity(soil) as BlockEntityFarmland)?.OnCreatedFromSoil(b); Ba.MarkBlockDirty(soil); if (heard) api.World.PlaySoundAt(new AssetLocation("game:sounds/block/dirt1"), plot.Pos, 0); ours.Add(plot.Pos.Copy());
         foreach (var l in land.Values) if (l.plots.FindIndex(q => q.Pos.Equals(plot.Pos)) is >= 0 and var i) l.plots[i] = plot with { Tilled = true }; return true;
     }
     public bool Sow(Plot plot, Plant plant, ItemSlot seed, EntityAgent by)
@@ -245,6 +249,22 @@ public class Fields(ICoreServerAPI api)
     /// <summary>Set by these people, not by a player.</summary>
     public bool Ours(BlockPos p) => ours.Contains(p);
     public IEnumerable<(BlockPos pos, Block block)> Growing => ours.Select(p => (p, Ba.GetBlock(p)));
+    /// <summary>The beds within so many blocks each way. Ground farther off is not looked at, so a country full of villages costs no more than the one somebody asks about.</summary>
+    public IEnumerable<(BlockPos pos, Block block)> Near(BlockPos at, int range) => ours.Near(at, range).Select(p => (p, Ba.GetBlock(p)));
     public void Save() => api.WorldManager.SaveGame.StoreData(Key, ours.Select(p => $"{p.X} {p.Y} {p.Z} {p.dimension}").ToList());
     public void Load() { foreach (var k in api.WorldManager.SaveGame.GetData<List<string>>(Key) ?? []) { var a = k.Split(' ').Select(int.Parse).ToArray(); ours.Add(new BlockPos(a[0], a[1], a[2], a[3])); } }
+}
+
+/// <summary>Every bed and bush these people have set, kept by the chunk it is in.</summary>
+class Beds : IEnumerable<BlockPos>
+{
+    readonly Dictionary<(int, int), HashSet<BlockPos>> parts = []; static (int, int) Part(BlockPos p) => (p.X >> 5, p.Z >> 5);
+    public bool Contains(BlockPos p) => parts.TryGetValue(Part(p), out var l) && l.Contains(p);
+    public void Add(BlockPos p) { if (!parts.TryGetValue(Part(p), out var l)) parts[Part(p)] = l = []; l.Add(p); }
+    public void Remove(BlockPos p) { if (parts.TryGetValue(Part(p), out var l)) l.Remove(p); }
+    public IEnumerable<BlockPos> Near(BlockPos at, int range)
+    {
+        for (int x = (at.X - range) >> 5; x <= (at.X + range) >> 5; x++) for (int z = (at.Z - range) >> 5; z <= (at.Z + range) >> 5; z++) if (parts.TryGetValue((x, z), out var l)) foreach (var p in l) if (p.dimension == at.dimension && Math.Abs(p.X - at.X) <= range && Math.Abs(p.Z - at.Z) <= range) yield return p;
+    }
+    public IEnumerator<BlockPos> GetEnumerator() => parts.Values.SelectMany(l => l).GetEnumerator(); System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
 }

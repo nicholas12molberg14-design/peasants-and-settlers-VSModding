@@ -31,7 +31,7 @@ public static class Beasts
     public static float Robs(Entity e, Fields fields)
     {
         if (!e.Alive || Tasks(e).OfType<AiTaskSeekFoodAndEat>().FirstOrDefault(t => t.Diet != null) is not { } eats) return 0; float food = 0; int beds = 0;
-        foreach (var (pos, crop) in fields.Growing) if (Math.Abs(pos.X - e.Pos.X) < 16 && Math.Abs(pos.Z - e.Pos.Z) < 16 && crop is BlockCrop && e.World.BlockAccessor.GetBlockEntity(pos.DownCopy()) is BlockEntityFarmland f && f.IsSuitableFor(e, eats.Diet)) { food += fields.Feeds(crop); beds++; }
+        foreach (var (pos, crop) in fields.Near(e.Pos.AsBlockPos, 16)) if (crop is BlockCrop && e.World.BlockAccessor.GetBlockEntity(pos.DownCopy()) is BlockEntityFarmland f && f.IsSuitableFor(e, eats.Diet)) { food += fields.Feeds(crop); beds++; }
         return beds == 0 ? 0 : food / beds * Math.Min(beds, 24 / Math.Max(1f, (float)(Least(eats) + Most(eats)) / 2));
     }
     static readonly AccessTools.FieldRef<AiTaskBase, double> Least = AccessTools.FieldRefAccess<AiTaskBase, double>("MinCooldownHours"), Most = AccessTools.FieldRefAccess<AiTaskBase, double>("MaxCooldownHours");

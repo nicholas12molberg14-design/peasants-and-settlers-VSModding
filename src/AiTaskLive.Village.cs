@@ -79,9 +79,9 @@ public partial class AiTaskLive
     void Tend(ref Act? best, Vec3d here, Place place, float foodWorth, float seen)
     {
         const float Pour = 2, Dry = .35f; if (Pack.FirstOrDefault(s => s.Itemstack.Block is BlockWateringCan) is not { } slot) return; var can = (BlockWateringCan)slot.Itemstack.Block; float left = can.GetRemainingWateringSeconds(slot.Itemstack), all = 0, bv = 0; int thirsty = 0; BlockEntityFarmland? to = null; var ba = world.BlockAccessor;
-        foreach (var (pos, crop) in Fields.Growing)
+        int reach = (int)place.Reach; foreach (var (pos, crop) in Fields.Near(place.Centre, reach))
         {
-            if (crop is not BlockCrop || Fields.Ripe(crop) || pos.DistanceTo(place.Centre) > 64 || ba.GetBlockEntity(pos.DownCopy()) is not BlockEntityFarmland f || f.MoistureLevel > Dry) continue;
+            if (crop is not BlockCrop || Fields.Ripe(crop) || pos.DistanceTo(place.Centre) > reach || ba.GetBlockEntity(pos.DownCopy()) is not BlockEntityFarmland f || f.MoistureLevel > Dry) continue;
             float v = Heart * Fields.Feeds(crop) * Fields.Share(crop, 2) * Math.Max(Future, .5f * foodWorth) * (1 - f.MoistureLevel); thirsty++; all += v; if (left < Pour || !Around.Free(f.Pos, entity.EntityId) || Hopeless(f.Pos)) continue;
             v *= 6 * seen / (Walk(pos.ToVec3d()) + Pour + 1); if (v > bv) { bv = v; to = f; }
         }

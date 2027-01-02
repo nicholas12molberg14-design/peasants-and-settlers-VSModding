@@ -77,6 +77,8 @@ public class Surroundings(ICoreServerAPI api, Tools tools, Fields fields)
         return sat <= 0 && burn < 2 && straw == 0 && stone == null && seed == null && stones == 0 ? default : new(sat, burn, cut ? .5f + b.Resistance * 2 / speed : 1 + b.Resistance * 2 / speed + 2 * straw, food, false, cut ? 2 * straw : straw, stone, false, sticks, false, seed, seeds, 0, stones);
     }
 
+    /// <summary>Looks a patch over whatever it costs, for when a whole stretch of country has to be known. True if that was news.</summary>
+    public bool Survey(int cx, int cz, int dim, bool anew = false) { if (anew) patches.Remove((cx, cz, dim)); if (patches.ContainsKey((cx, cz, dim))) return false; looksThisSecond = -999; Look(cx, cz, dim); looksThisSecond = 0; return true; }
     Seen Look(int cx, int cz, int dim)
     {
         long now = api.World.ElapsedMilliseconds; if (now / 250 != second) { second = now / 250; looksThisSecond = 0; }

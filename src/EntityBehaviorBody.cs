@@ -36,6 +36,8 @@ public class EntityBehaviorBody(Entity entity) : EntityBehavior(entity)
     BlockPos? trod;
     public Weathered Lately => new(T.GetFloat("windx"), T.GetFloat("windz"), T.GetFloat("wet"));
     Weathered Now(Vec3d at) { var v = entity.World.BlockAccessor.GetWindSpeedAt(at); return new((float)v.X, (float)v.Z, (float)Math.Clamp(entity.World.Api.ModLoader.GetModSystem<WeatherSystemBase>()?.GetPrecipitation(at) ?? 0, 0, 1)); }
+    /// <summary>Puts them where they have lived for a while: they know the weather there, and have slept warm and eaten.</summary>
+    public void Dwell(BlockPos home, float wet) { var n = Now(home.ToVec3d()); T.SetFloat("windx", n.WindX); T.SetFloat("windz", n.WindZ); T.SetFloat("wet", wet); Hearth = home; Home = home; Night = 18; Lean = .1f; Warmth = .9f; }
     public bool Asleep, Resting; public float Felt; public string LastHurt = "";
     public override string PropertyName() => Code;
 

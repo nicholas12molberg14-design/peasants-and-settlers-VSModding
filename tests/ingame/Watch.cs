@@ -12,7 +12,7 @@ using Vintagestory.GameContent;
 /// <summary>Puts a group on open ground on a real server and writes down what happens. FOLK_MINUTES, FOLK_HOUR and FOLK_DAY (day of the year) set the run.</summary>
 public class Watch : ModSystem
 {
-    bool told;
+    bool told, seated;
     readonly Dictionary<long, (BlockPos at, int n)> stood = []; ICoreServerAPI api = null!; List<Entity> all = []; long start; readonly Dictionary<string, float> spent = []; Vec3d at = null!; bool stopping, skipped; double leapt;
     static float Env(string n, float d) => float.TryParse(Environment.GetEnvironmentVariable(n), out var v) ? v : d;
     public override bool ShouldLoad(EnumAppSide s) => s == EnumAppSide.Server;
@@ -21,7 +21,7 @@ public class Watch : ModSystem
     {
         api = a; api.Event.ServerRunPhase(EnumServerRunPhase.RunGame, () =>
         {
-            var sp = api.World.DefaultSpawnPosition.AsBlockPos; int cx = sp.X / 32, cz = sp.Z / 32;
+            var sp = api.World.DefaultSpawnPosition.AsBlockPos; if (Environment.GetEnvironmentVariable("FOLK_AT")?.Split(',').Select(int.Parse).ToArray() is { } there) sp.Set(there[0], there[1], there[2]); /* somewhere else than the spawn */ int cx = sp.X / 32, cz = sp.Z / 32;
             api.WorldManager.LoadChunkColumnPriority(cx - 5, cz - 5, cx + 5, cz + 5, new ChunkLoadOptions { KeepLoaded = true, OnLoaded = () => api.Event.RegisterCallback(_ => Begin(sp), 3000) });
         });
     }
@@ -156,6 +156,12 @@ public class Watch : ModSystem
     {
         if (Environment.GetEnvironmentVariable("FOLK_CLIMB") is { } hole) { at = sp.ToVec3d(); var o = hole.Split(',').Select(int.Parse).ToArray(); api.Event.RegisterCallback(_ => { Way(sp.AddCopy(o[0], o[1], o[2])); Climb(sp.AddCopy(o[0], o[1], o[2])); api.Server.ShutDown(); }, 6000); return; }
         if (Environment.GetEnvironmentVariable("FOLK_SHOW") is { } show) { at = sp.ToVec3d(); Show(sp, show); return; }
+        // FOLK_SEAT=years raises a village of that age here, says what it cost the server, draws it, and goes on with the people in it. With FOLK_MINUTES=0 it stops there
+        if (Environment.GetEnvironmentVariable("FOLK_SEAT") is { } age && !seated) { at = sp.ToVec3d(); seated = true; var C = api.ModLoader.GetModSystem<HearthfolkSystem>().Country; C.Budget = 300; C.Raise(sp, float.Parse(age, System.Globalization.CultureInfo.InvariantCulture)); long wait = 0; wait = api.Event.RegisterGameTickListener(_ => { if (C.Busy) return; api.Event.UnregisterGameTickListener(wait); if (Env("FOLK_MINUTES", 9) <= 0) { all = api.World.LoadedEntities.Values.Where(e => e.HasBehavior<EntityBehaviorBody>()).ToList(); Draw(Environment.GetEnvironmentVariable("FOLK_SCENE")!, P.All[0].Centre, (int)Env("FOLK_FAR", 40)); Say("drawn"); api.Server.ShutDown(); return; } Environment.SetEnvironmentVariable("FOLK_RESUME", "1"); Begin(sp); }, 200); return; }
+        // FOLK_WALK=blocks walks that far east and back, 6 blocks a second, with the ground loaded as it would be for a player; FOLK_AWAY days go by before the way back
+        if (Env("FOLK_WALK", 0) is > 0 and var stretch) { Walk(sp, stretch); return; }
+        // FOLK_COUNTRY=n says what the seats within n cells of here would come to
+        if (Environment.GetEnvironmentVariable("FOLK_COUNTRY") is { } wide) { var C = api.ModLoader.GetModSystem<HearthfolkSystem>().Country; C.Budget = 1000; C.Weigh(sp, int.Parse(wide), (where, feeds, years, n) => Say($"weighed {where} feeds {feeds:0} years {years:0.0} heads {n}")); api.Event.RegisterGameTickListener(_ => { if (C.Busy) return; Say("drawn"); api.Server.ShutDown(); }, 500); return; }
         // FOLK_HOMES=file puts up what six different households would build on this ground, side by side, and draws it
         if (Environment.GetEnvironmentVariable("FOLK_HOMES") is { } homes)
         {
@@ -220,6 +226,18 @@ public class Watch : ModSystem
         api.Event.RegisterGameTickListener(_ => Tell(), 60000); Tell();
     }
     /// <summary>Writes down everything standing around the busiest fire, so a picture can be made of what they really built.</summary>
+    void Walk(BlockPos sp, float stretch)
+    {
+        var C = api.ModLoader.GetModSystem<HearthfolkSystem>().Country; at = sp.ToVec3d(); var me = at.Clone(); int dir = 1; bool turned = false; var met = new HashSet<Place>(); C.Eyes = () => [me]; long last = api.World.ElapsedMilliseconds; var near = new HashSet<(int, int)>();
+        api.Event.RegisterGameTickListener(_ =>
+        {
+            long now = api.World.ElapsedMilliseconds; me.X += dir * 6 * (now - last) / 1000.0 * Env("FOLK_PACE", 1); last = now; const int View = 6; int cx = (int)me.X / 32, cz = (int)me.Z / 32; var want = new HashSet<(int, int)>(); for (int x = -View; x <= View; x++) for (int z = -View; z <= View; z++) want.Add((cx + x, cz + z));
+            foreach (var (x, z) in want) if (near.Add((x, z))) api.WorldManager.LoadChunkColumnPriority(x, z, new ChunkLoadOptions { KeepLoaded = true }); foreach (var (x, z) in near.Except(want).ToList()) { near.Remove((x, z)); if (!C.Busy) C.Free(x, z); }
+            foreach (var p in P.All) if (p.Centre.DistanceTo(me.AsBlockPos) < 150 && !p.Raising && p.People.Count > 0 && met.Add(p)) Say($"walker at {me.X - at.X:0} meets {p.People.Count} people who were put up {(turned ? "before" : "ahead")}, {p.Works.Count} works, stored {p.Stock:0}, {p.Centre.X - at.X:0},{p.Centre.Z - at.Z:0}: fed {100 * p.People.Average(b => b.entity.GetBehavior<EntityBehaviorHunger>().Saturation / 1500):0}%");
+            if (!turned && me.X - at.X > stretch && !C.Busy) { Say($"walker turns at {me.X - at.X:0}; {P.All.Count} places"); turned = true; dir = -1; met.Clear(); api.World.Calendar.Add(Env("FOLK_AWAY", 30) * api.World.Calendar.HoursPerDay); }
+            if (turned && me.X < at.X) { foreach (var p in P.All) Say($"place {p.Centre.X - at.X:0},{p.Centre.Z - at.Z:0} years {p.Years:0.0} works {p.Works.Count} seen {p.Seen:0.0} of {api.World.Calendar.TotalDays:0.0}"); Say("drawn"); api.Server.ShutDown(); }
+        }, 500);
+    }
     void Draw(string file)
     {
         var h = P.All.OrderByDescending(p => p.People.Count).FirstOrDefault()?.Centre ?? all.Select(e => e.GetBehavior<EntityBehaviorBody>()?.Hearth).Where(b => b != null).GroupBy(b => b!.ToString()).OrderByDescending(g => g.Count()).FirstOrDefault()?.First(); if (h != null) Draw(file, h, (int)Env("FOLK_FAR", 14));

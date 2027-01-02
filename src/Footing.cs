@@ -39,7 +39,7 @@ public class Footing(ICoreAPI api)
         }
     }
     /// <summary>Whether a step can be taken the other way too. Not up a drop, and not where a low roof leaves no room to climb.</summary>
-    bool Back(BlockPos c, BlockPos n) => n.Y >= c.Y || n.Y == c.Y - 1 && Open(n.UpCopy(2));
+    public bool Back(BlockPos c, BlockPos n) => n.Y >= c.Y || n.Y == c.Y - 1 && Open(n.UpCopy(2));
     /// <summary>Whether a spot lies well below the ground.</summary>
     public bool Under(BlockPos p) => Ba.GetTerrainMapheightAt(p) > p.Y + 4;
     /// <summary>What the ground does along a straight line: how many blocks there are before it stops, and whether it stops at an edge deeper than <paramref name="most"/> or at something in the way. All of them when it goes on.</summary>
@@ -117,7 +117,12 @@ public class Footing(ICoreAPI api)
     /// <summary>All the ground round here that can be walked to and back again without a climb or a drop.</summary>
     public HashSet<BlockPos> Ground(BlockPos from, int far)
     {
-        var all = new HashSet<BlockPos>(); if (Foot(from) is not { } at) return all; all.Add(at); var open = new Queue<BlockPos>(); open.Enqueue(at); while (open.Count > 0 && all.Count < 9000) { var c = open.Dequeue(); foreach (var n in Steps(c)) if (Back(c, n) && Math.Abs(n.X - from.X) <= far && Math.Abs(n.Z - from.Z) <= far && !Ba.GetBlock(n.DownCopy(), BlockLayersAccess.Fluid).IsLiquid() && all.Add(n)) open.Enqueue(n); } return all;
+        var all = new HashSet<BlockPos>(); foreach (int _ in Ground(from, far, all)) { } return all;
+    }
+    /// <summary>The same, a few steps at a time.</summary>
+    public IEnumerable<int> Ground(BlockPos from, int far, HashSet<BlockPos> all)
+    {
+        if (Foot(from) is not { } at) yield break; int k = 0; all.Add(at); var open = new Queue<BlockPos>(); open.Enqueue(at); while (open.Count > 0 && all.Count < 4 * far * far) { var c = open.Dequeue(); foreach (var n in Steps(c)) if (Back(c, n) && Math.Abs(n.X - from.X) <= far && Math.Abs(n.Z - from.Z) <= far && !Ba.GetBlock(n.DownCopy(), BlockLayersAccess.Fluid).IsLiquid() && all.Add(n)) open.Enqueue(n); if (++k % 40 == 0) yield return k; }
     }
     /// <summary>The spot somebody is standing on, which on a slab or a field is inside the block.</summary>
     BlockPos? Spot(BlockPos p) { for (int y = 1; y >= -2; y--) if (Room(p.UpCopy(y))) return p.UpCopy(y); return null; }

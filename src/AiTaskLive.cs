@@ -283,7 +283,7 @@ public partial class AiTaskLive : AiTaskBase
         }
         if (bushy != null) Offer(ref best, new("taking a cutting", slips, bushy.ToVec3d().Add(.5, 0, .5), 2.4f, 2.5f, "gather", () => { if (Pack.FirstOrDefault(s => s.Itemstack.Collectible.Tool == EnumTool.Knife) is { } blade) blade.Itemstack.Collectible.DamageItem(world, entity, blade); Fields.Cut(bushy); Sweep(bushy.ToVec3d().Add(.5, .5, .5)); }, bushy));
         // ---- seed in hand, and somewhere to put it. A bed is turned first, and sown when it has taken up water
-        var kinds_ = Pack.Select(s => Fields.Of(s.Itemstack.Collectible)).OfType<Plant>().Where(p => p.Tilled).Distinct().ToList(); int turned = plots.Count(q => q.Tilled && !Hopeless(q.Pos) && kinds_.Any(p => Sown(p, q) > 0)); bool can = place?.People.Any(b => Live(b.entity)?.Pack.Any(s => s.Itemstack.Block is BlockWateringCan) == true) == true;
+        var kinds_ = Pack.Select(s => Fields.Of(s.Itemstack.Collectible)).OfType<Plant>().Where(p => p.Tilled).Distinct().ToList(); int turned = plots.Count(q => q.Tilled && !Hopeless(q.Pos) && kinds_.Any(p => Sown(p, q) > 0)); if (turned > 0) turned = (int)(turned * Fields.Waits(place?.Centre ?? body.Hearth!)); bool can = place?.People.Any(b => Live(b.entity)?.Pack.Any(s => s.Itemstack.Block is BlockWateringCan) == true) == true;
         foreach (var slot in Pack.ToList())
         {
             if (Fields.Of(slot.Itemstack.Collectible) is not { } plant) continue; bool eaten = slot.Itemstack.Collectible.NutritionProps != null; Plot? spot = null; float sv = 0;
@@ -463,7 +463,7 @@ public partial class AiTaskLive : AiTaskBase
     }
 
     // ---- doing it
-    public override bool ShouldExecute() { if (IsOnCooldown()) return false; if (HearthfolkSystem.Of(world) == null) return false; long t = System.Diagnostics.Stopwatch.GetTimestamp(); act = Choose(); Took += System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalMilliseconds; Thoughts++; return act != null; }
+    public override bool ShouldExecute() { if (IsOnCooldown()) return false; if (HearthfolkSystem.Of(world) is not { } sys || sys.Country.Held(entity.EntityId)) return false; long t = System.Diagnostics.Stopwatch.GetTimestamp(); act = Choose(); Took += System.Diagnostics.Stopwatch.GetElapsedTime(t).TotalMilliseconds; Thoughts++; return act != null; }
     /// <summary>What making up their minds costs the server, in all.</summary>
     public static double Took; public static int Thoughts;
     public override void StartExecute()
